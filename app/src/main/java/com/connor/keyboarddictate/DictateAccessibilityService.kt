@@ -1,0 +1,600 @@
+package com.connor.keyboarddictate
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.media.MediaRecorder
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PersistableBundle
+import android.provider.Settings
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.ImageView
+import android.widget.Toast
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import com.connor.keyboarddictate.R
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Microphone button that exists only while an input-method window is on
+ * screen. Detection and insertion are deliberately narrower than Phravia's
+ * (com.omkar.voiceflow): see learnings/ime-window-and-insert.md.
+ */
+class DictateAccessibilityService : AccessibilityService() {
+    private enum class Phase { IDLE, RECORDING, TRANSCRIBING }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val settle = Runnable { syncButton() }
+    private val autoStop = Runnable { stopAndTranscribe() }
+
+    private var phase = Phase.IDLE
+    private var button: ImageView? = null
+    private var buttonAdded = false
+    private var foreground = false
+    private var recorder: MediaRecorder? = null
+    private var recordFile: File? = null
+    private var hideRunnable: Runnable? = null
+    private var lastImeBounds: Rect? = null
+    private var lastImeLog: String? = null
+    private var lastButtonLog: String? = null
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        // Flags and event types live in the XML config. Pushing a new
+        // serviceInfo from here makes the system rebind the service, which
+        // reconnects, pushes again, and the process never stays up.
+        Log.i(TAG, "service connected")
+        syncButton()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        when (event?.eventType) {
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                syncButton()
+                // A window event often fires before the IME animation has
+                // produced a real bounds rect. Always take one more sample
+                // after the burst, instead of cancelling the follow-up.
+                handler.removeCallbacks(settle)
+                handler.postDelayed(settle, SETTLE_MS)
+            }
+        }
+    }
+
+    override fun onInterrupt() {}
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        stopRecorderQuietly()
+        leaveForeground()
+        hideNow()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun syncButton() {
+        val ime = findImeBounds()
+        logIme(ime)
+        if (ime != null) {
+            lastImeBounds = Rect(ime)
+            cancelHide()
+            showAt(ime)
+            return
+        }
+        if (phase != Phase.IDLE) {
+            cancelHide()
+            lastImeBounds?.let { showAt(it) }
+            return
+        }
+        scheduleHide()
+    }
+
+    /**
+     * Largest input-method window that is tall enough to be a real keyboard.
+     * A 1px frame during the open animation is ignored. If the platform does
+     * not label the window as an IME, fall back to the current IME package
+     * only when the window sits in the lower part of the screen.
+     */
+    private fun findImeBounds(): Rect? {
+        val wins = windows ?: return null
+        var best: Rect? = null
+        var bestArea = 0
+        val minH = dp(MIN_IME_DP)
+        val screen = overlayWindowManager().currentWindowMetrics.bounds
+        val imePkg = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.substringBefore('/')
+        try {
+            for (win in wins) {
+                val rect = Rect()
+                win.getBoundsInScreen(rect)
+                if (rect.height() < minH || rect.width() < minH) continue
+                val area = rect.width() * rect.height()
+                val isIme = win.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
+                val pkgMatch = !isIme && imePkg != null && windowPackage(win) == imePkg &&
+                    rect.top > screen.height() * 2 / 5 &&
+                    rect.height() < screen.height() * 9 / 10
+                if ((isIme || pkgMatch) && area > bestArea) {
+                    best = Rect(rect)
+                    bestArea = area
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "ime bounds", e)
+        } finally {
+            wins.forEach { runCatching { it.recycle() } }
+        }
+        return best
+    }
+
+    private fun overlayWindowManager(): WindowManager =
+        getSystemService(WindowManager::class.java)
+
+    private fun windowPackage(win: AccessibilityWindowInfo): String? {
+        val root = win.root ?: return null
+        return try {
+            root.packageName?.toString()
+        } finally {
+            root.recycle()
+        }
+    }
+
+    private fun showAt(bounds: Rect) {
+        val view = ensureButton()
+        val size = dp(BUTTON_DP)
+        val margin = dp(10)
+        val screen = overlayWindowManager().currentWindowMetrics.bounds
+        val status = overlayWindowManager().currentWindowMetrics.windowInsets
+            .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())
+            .top
+        var x = bounds.right - size - margin
+        var y = bounds.top - size - margin
+        if (y < status + margin) y = bounds.top + margin
+        x = x.coerceIn(margin, (screen.width() - size - margin).coerceAtLeast(margin))
+        y = y.coerceIn(status + margin, (screen.height() - size - margin).coerceAtLeast(status + margin))
+        val lp = layoutParams(size, x, y)
+        val wm = overlayWindowManager()
+        if (!buttonAdded) {
+            wm.addView(view, lp)
+            buttonAdded = true
+        } else {
+            wm.updateViewLayout(view, lp)
+        }
+        val line = "button shown x=$x y=$y size=$size phase=$phase"
+        if (line != lastButtonLog) {
+            lastButtonLog = line
+            Log.i(TAG, line)
+        }
+    }
+
+    private fun layoutParams(size: Int, x: Int, y: Int): WindowManager.LayoutParams {
+        return WindowManager.LayoutParams(
+            size,
+            size,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.x = x
+            this.y = y
+            setTitle(WINDOW_TITLE)
+        }
+    }
+
+    private fun ensureButton(): ImageView {
+        button?.let { return it }
+        val created = ImageView(this).apply {
+            setImageResource(R.drawable.ic_mic)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            val pad = dp(14)
+            setPadding(pad, pad, pad, pad)
+            isClickable = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isSoundEffectsEnabled = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            setOnClickListener { onMicTapped() }
+        }
+        button = created
+        paintButton()
+        return created
+    }
+
+    private fun paintButton() {
+        val view = button ?: return
+        val color = when (phase) {
+            Phase.IDLE -> 0xFF1565C0.toInt()
+            Phase.RECORDING -> 0xFFC62828.toInt()
+            Phase.TRANSCRIBING -> 0xFF546E7A.toInt()
+        }
+        view.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+        }
+        view.contentDescription = when (phase) {
+            Phase.IDLE -> "Start dictation"
+            Phase.RECORDING -> "Stop dictation"
+            Phase.TRANSCRIBING -> "Transcribing"
+        }
+    }
+
+    private fun scheduleHide() {
+        if (!buttonAdded || hideRunnable != null) return
+        val runnable = Runnable {
+            hideRunnable = null
+            if (phase == Phase.IDLE && findImeBounds() == null) hideNow()
+        }
+        hideRunnable = runnable
+        handler.postDelayed(runnable, HIDE_CONFIRM_MS)
+    }
+
+    private fun cancelHide() {
+        hideRunnable?.let { handler.removeCallbacks(it) }
+        hideRunnable = null
+    }
+
+    private fun hideNow() {
+        cancelHide()
+        val view = button
+        if (buttonAdded && view != null) {
+            runCatching { overlayWindowManager().removeView(view) }
+            buttonAdded = false
+            if (lastButtonLog != "button hidden") {
+                lastButtonLog = "button hidden"
+                Log.i(TAG, "button hidden")
+            }
+        }
+    }
+
+    private fun onMicTapped() {
+        when (phase) {
+            Phase.IDLE -> startRecording()
+            Phase.RECORDING -> stopAndTranscribe()
+            Phase.TRANSCRIBING -> Unit
+        }
+    }
+
+    private fun startRecording() {
+        if (phase != Phase.IDLE) return
+        val settings = SettingsStore(this).get()
+        if (settings.apiKey.isBlank()) {
+            toast("Add a Groq API key in Keyboard Dictate settings")
+            return
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            toast("Allow the microphone in Keyboard Dictate")
+            return
+        }
+        val file = File(cacheDir, "dictate.m4a")
+        if (file.exists()) file.delete()
+        recordFile = file
+        try {
+            enterForeground()
+            val mr = MediaRecorder(this)
+            mr.setAudioSource(MediaRecorder.AudioSource.MIC)
+            mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            mr.setAudioSamplingRate(16_000)
+            mr.setAudioEncodingBitRate(64_000)
+            mr.setOutputFile(file.absolutePath)
+            mr.setMaxDuration(MAX_RECORD_MS)
+            mr.setOnInfoListener { _, what, _ ->
+                if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
+                    handler.post { stopAndTranscribe() }
+                }
+            }
+            mr.prepare()
+            mr.start()
+            recorder = mr
+            phase = Phase.RECORDING
+            paintButton()
+            Log.i(TAG, "recording started")
+            if (fixtureFile() != null) handler.postDelayed(autoStop, FIXTURE_RECORD_MS)
+        } catch (e: Exception) {
+            Log.e(TAG, "recorder failed", e)
+            stopRecorderQuietly()
+            leaveForeground()
+            if (fixtureFile() != null) {
+                phase = Phase.RECORDING
+                Log.i(TAG, "recorder unavailable; fixture will be uploaded")
+                handler.post { stopAndTranscribe() }
+            } else {
+                phase = Phase.IDLE
+                paintButton()
+                toast("Couldn't start the microphone")
+            }
+        }
+    }
+
+    private fun stopAndTranscribe() {
+        if (phase != Phase.RECORDING) return
+        handler.removeCallbacks(autoStop)
+        phase = Phase.TRANSCRIBING
+        paintButton()
+        val recorded = recordFile
+        try {
+            recorder?.stop()
+        } catch (e: Exception) {
+            Log.w(TAG, "recorder stop", e)
+        }
+        stopRecorderQuietly()
+        leaveForeground()
+        val upload = chooseUpload(recorded)
+        Log.i(
+            TAG,
+            "recording bytes=${recorded?.length() ?: 0} upload=${upload?.length() ?: 0} " +
+                "source=${if (upload != null && upload != recorded) "fixture" else "mic"}",
+        )
+        if (upload == null) {
+            phase = Phase.IDLE
+            paintButton()
+            toast("Didn't catch any audio")
+            syncButton()
+            return
+        }
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { GroqClient.transcribe(upload, SettingsStore(this@DictateAccessibilityService).get()) }
+            }
+            result.fold(
+                onSuccess = { text ->
+                    Log.i(TAG, "groq status=200 chars=${text.length}")
+                    if (text.isBlank()) {
+                        toast("No speech heard")
+                    } else if (!insertTranscript(text)) {
+                        toast("Couldn't insert text into this field")
+                    }
+                },
+                onFailure = { e ->
+                    Log.w(TAG, "groq failed: ${e.message}")
+                    toast(e.message ?: "Transcription failed")
+                },
+            )
+            recorded?.delete()
+            phase = Phase.IDLE
+            paintButton()
+            syncButton()
+        }
+    }
+
+    private fun chooseUpload(recorded: File?): File? {
+        fixtureFile()?.let {
+            Log.i(TAG, "groq source=fixture name=${it.name}")
+            return it
+        }
+        Log.i(TAG, "groq source=mic")
+        return recorded?.takeIf { it.isFile && it.length() > 0L }
+    }
+
+    /**
+     * Debug builds only. A headless emulator is booted with no microphone, so
+     * the end-to-end run can drop a known clip here. The release app never
+     * reads these files.
+     */
+    private fun fixtureFile(): File? {
+        if (!BuildConfig.DEBUG) return null
+        if (!File(filesDir, FIXTURE_MARKER).isFile) return null
+        return listOf("e2e-fixture.m4a", "e2e-fixture.wav")
+            .map { File(filesDir, it) }
+            .firstOrNull { it.isFile && it.length() > 0L }
+    }
+
+    private fun stopRecorderQuietly() {
+        recorder?.apply { runCatching { reset() }; runCatching { release() } }
+        recorder = null
+    }
+
+    private fun insertTranscript(transcript: String): Boolean {
+        val node = findTarget() ?: run {
+            Log.w(TAG, "no editable target")
+            return false
+        }
+        return try {
+            if (trySetText(node, transcript)) true
+            else if (node.isPassword) false
+            else tryPaste(node, transcript)
+        } finally {
+            node.recycle()
+        }
+    }
+
+    private fun findTarget(): AccessibilityNodeInfo? {
+        val wins = windows ?: return null
+        var result: AccessibilityNodeInfo? = null
+        try {
+            val apps = wins.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            val ordered = apps.sortedWith(
+                compareByDescending<AccessibilityWindowInfo> { it.isActive }
+                    .thenByDescending { it.isFocused }
+                    .thenByDescending { it.layer },
+            )
+            for (win in ordered) {
+                val root = win.root ?: continue
+                val found = pickEditable(root)
+                // Copy before recycle: the match may be a descendant of root.
+                val copy = found?.let { AccessibilityNodeInfo.obtain(it) }
+                found?.recycle()
+                root.recycle()
+                if (copy != null) {
+                    result = copy
+                    break
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "find target", e)
+        } finally {
+            wins.forEach { runCatching { it.recycle() } }
+        }
+        return result
+    }
+
+    private fun pickEditable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (focused != null) {
+            val match = if (acceptsText(focused)) copyOf(focused) else walk(focused)
+            focused.recycle()
+            if (match != null) return match
+        }
+        return walk(root)
+    }
+
+    /** Owned copy. Callers recycle every child, so a returned match must not be that child. */
+    private fun walk(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val match = if (acceptsText(child)) copyOf(child) else walk(child)
+            child.recycle()
+            if (match != null) return match
+        }
+        return null
+    }
+
+    private fun copyOf(node: AccessibilityNodeInfo): AccessibilityNodeInfo =
+        AccessibilityNodeInfo.obtain(node)
+
+    private fun acceptsText(node: AccessibilityNodeInfo): Boolean {
+        return node.isEditable || hasAction(node, AccessibilityNodeInfo.ACTION_SET_TEXT)
+    }
+
+    private fun hasAction(node: AccessibilityNodeInfo, id: Int): Boolean {
+        return node.actionList.any { it.id == id }
+    }
+
+    private fun trySetText(node: AccessibilityNodeInfo, transcript: String): Boolean {
+        if (!hasAction(node, AccessibilityNodeInfo.ACTION_SET_TEXT)) return false
+        node.refresh()
+        val hinting = node.isShowingHintText
+        val existing = if (hinting) "" else node.text?.toString().orEmpty()
+        val start = if (hinting || node.textSelectionStart < 0) existing.length else node.textSelectionStart
+        val end = if (hinting || node.textSelectionEnd < 0) existing.length else node.textSelectionEnd
+        val inserted = DictationText.insert(existing, start, end, transcript)
+        val args = Bundle().apply {
+            putCharSequence(
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                inserted.text,
+            )
+        }
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+        val sel = Bundle().apply {
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, inserted.caret)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, inserted.caret)
+        }
+        node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
+        node.refresh()
+        val needle = transcript.trim().take(24)
+        val now = node.text?.toString().orEmpty()
+        if (needle.isNotEmpty() && !now.contains(needle)) {
+            Log.i(TAG, "set text reported success but the field did not change")
+            return false
+        }
+        Log.i(TAG, "inserted via set text")
+        return true
+    }
+
+    private fun tryPaste(node: AccessibilityNodeInfo, transcript: String): Boolean {
+        if (!hasAction(node, AccessibilityNodeInfo.ACTION_PASTE)) return false
+        val cm = getSystemService(ClipboardManager::class.java)
+        val previous = cm.primaryClip
+        val clip = ClipData.newPlainText("dictation", transcript.trim())
+        if (Build.VERSION.SDK_INT >= 33) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+        }
+        cm.setPrimaryClip(clip)
+        val ok = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        handler.postDelayed({
+            runCatching {
+                if (previous != null) cm.setPrimaryClip(previous) else cm.clearPrimaryClip()
+            }
+        }, 500)
+        if (ok) Log.i(TAG, "inserted via paste")
+        return ok
+    }
+
+    private fun enterForeground() {
+        if (foreground) return
+        val manager = NotificationManagerCompat.from(this)
+        if (manager.getNotificationChannel(CHANNEL) == null) {
+            manager.createNotificationChannel(
+                NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_LOW)
+                    .setName(getString(R.string.channel_dictation))
+                    .build(),
+            )
+        }
+        val notification = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_mic)
+            .setContentTitle(getString(R.string.notif_listening))
+            .setOngoing(true)
+            .build()
+        ServiceCompat.startForeground(
+            this,
+            NOTIF_ID,
+            notification,
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+        )
+        foreground = true
+    }
+
+    private fun leaveForeground() {
+        if (!foreground) return
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        foreground = false
+    }
+
+    private fun toast(message: String) {
+        handler.post { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
+    }
+
+    private fun logIme(ime: Rect?) {
+        val line = if (ime == null) "ime hidden" else "ime visible bounds=$ime"
+        if (line != lastImeLog) {
+            lastImeLog = line
+            Log.i(TAG, line)
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val TAG = "KeyboardDictate"
+        const val WINDOW_TITLE = "KeyboardDictateButton"
+        private const val CHANNEL = "dictation"
+        private const val NOTIF_ID = 7
+        private const val BUTTON_DP = 56
+        private const val MIN_IME_DP = 80
+        private const val SETTLE_MS = 280L
+        private const val HIDE_CONFIRM_MS = 150L
+        private const val MAX_RECORD_MS = 45_000
+        private const val FIXTURE_RECORD_MS = 1_000L
+        const val FIXTURE_MARKER = "e2e-use-fixture"
+    }
+}

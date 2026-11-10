@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Keyboard Dictate</string>
+    <string name="accessibility_description">Shows a microphone button while the keyboard is open. Tapping it dictates into the text field you are editing. The button is not shown when the keyboard is hidden.</string>
+    <string name="channel_dictation">Dictation</string>
+    <string name="notif_listening">Listening</string>
+</resources>

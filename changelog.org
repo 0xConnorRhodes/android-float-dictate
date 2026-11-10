@@ -1,0 +1,15 @@
+#+title: keyboard_dictate android app changelog
+
+User-facing changes to the keyboard_dictate Android app. Newest first.
+
+* First release: keyboard-only dictation button
+<2026-11-10 Tue>
+
+New app (=com.connor.keyboarddictate=). A microphone button appears while
+a keyboard is on screen, and only then. Tap to record, tap again to
+transcribe with Groq, and the text is inserted into the focused field.
+There is no always-on bubble and no replacement keyboard.
+
+The button is an accessibility overlay anchored to the top-end corner of
+the input-method window. Settings (API key, model, endpoint) live in
+private app storage, so an update of this package keeps them.
