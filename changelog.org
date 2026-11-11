@@ -2,6 +2,13 @@
 
 User-facing changes to the keyboard_dictate Android app. Newest first.
 
+* Dictations can run ten minutes
+<2026-11-10 Tue>
+
+A dictation used to stop by itself after 45 seconds and transcribe
+whatever it had. Recording now runs up to ten minutes; tap the mic
+to stop and transcribe whenever you are done, as before.
+
 * Readable in the dark, and the mic can be dragged
 <2026-11-10 Tue>
 

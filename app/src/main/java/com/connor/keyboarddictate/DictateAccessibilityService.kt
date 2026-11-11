@@ -707,7 +707,7 @@ class DictateAccessibilityService : AccessibilityService() {
         private const val MIN_IME_DP = 80
         private const val SETTLE_MS = 280L
         private const val HIDE_CONFIRM_MS = 150L
-        private const val MAX_RECORD_MS = 45_000
+        private const val MAX_RECORD_MS = 600_000
         private const val FIXTURE_RECORD_MS = 1_000L
         const val FIXTURE_MARKER = "e2e-use-fixture"
     }
