@@ -73,9 +73,13 @@ argb_int() { # RRGGBB -> signed ARGB int with FF alpha
 
 scroll_label_on_screen() {
   local label="$1"
-  local h sb y1 y2 bottom from to
+  local h sb y1 y2 bottom i sx sy ey
   h=$(screen_height)
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
+  # Swipe start points cycle so a start that lands on a slider (which can
+  # claim the gesture) does not stall the hunt; the appearance card is
+  # tall enough that its sliders sit under the old fixed start point.
+  local starts=("540 1750" "120 1200" "860 1500" "540 1000" "120 1900" "860 900")
+  for i in $(seq 1 24); do
     sb=$(status_bottom)
     if ime_shown; then bottom=$(ime_top); else bottom=$((h - 180)); fi
     y1=""; y2=""
@@ -83,17 +87,17 @@ scroll_label_on_screen() {
     if [ -n "${y2:-}" ] && [ "$y1" -gt "${sb:-0}" ] && [ "$y2" -lt "$bottom" ]; then
       return 0
     fi
-    from=$(( ${sb:-100} + 180 ))
-    to=$((bottom - 100))
-    if [ "$to" -le $((from + 200)) ]; then to=$((from + 500)); fi
+    read -r sx sy <<< "${starts[$(( (i - 1) % ${#starts[@]} ))]}"
+    ey=$(( sy - 800 ))
+    if [ "$ey" -lt 200 ]; then ey=200; fi
     # Every label this scenario hunts lives below the fold. A label whose
     # bounds are above the visible area needs a downward swipe; anything
     # else (below the fold, or not in the dump at all until scrolled near)
     # needs the content pushed up.
     if [ -n "${y2:-}" ] && [ "$y2" -le "${sb:-0}" ]; then
-      adb_e shell input swipe 80 "$from" 80 "$to" 280
+      adb_e shell input swipe "$sx" "$ey" "$sx" "$sy" 300
     else
-      adb_e shell input swipe 80 "$to" 80 "$from" 280
+      adb_e shell input swipe "$sx" "$sy" "$sx" "$ey" 300
     fi
     sleep 0.35
   done
