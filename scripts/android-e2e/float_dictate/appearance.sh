@@ -166,14 +166,22 @@ sleep 0.5
 assert_pref button_fg_color "$(argb_int 000000)" "black icon preset"
 
 # Transparency: tap the slider's minimum end (just above the "20%" label).
+# The label's center sits a few percent into the track, so aim at its left
+# edge and walk left until the minimum step registers.
 scroll_label_on_screen "Transparency"
 read -r LX1 LY1 LX2 LY2 <<< "$(e2e_node_bounds "20%")"
 TY=$(( LY1 - 40 ))
 if [ "$TY" -le 0 ]; then TY=$(( (LY1 + LY2) / 2 - 80 )); fi
-TX=$(( (LX1 + LX2) / 2 ))
-echo "opacity slider tap $TX $TY (label 20%=$LX1,$LY1)"
-adb_e shell input tap "$TX" "$TY"
-sleep 0.6
+TX=$(( LX1 - 25 ))
+if [ "$TX" -lt 30 ]; then TX=30; fi
+for _try in 1 2 3; do
+  echo "opacity slider tap $TX $TY (label 20%=$LX1,$LY1)"
+  adb_e shell input tap "$TX" "$TY"
+  sleep 0.6
+  if [ "$(pref_int button_opacity)" = "20" ]; then break; fi
+  TX=$(( TX - 30 ))
+  if [ "$TX" -lt 20 ]; then TX=20; fi
+done
 e2e_wait_text "20%" 10
 assert_pref button_opacity 20 "transparency minimum"
 e2e_screenshot 03-opacity-20
