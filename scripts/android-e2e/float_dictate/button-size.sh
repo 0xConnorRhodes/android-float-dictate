@@ -148,7 +148,7 @@ swipe_slider() {
   local toward="$1" lx1 ly1 lx2 ly2 rx1 ry1 rx2 ry2 y x
   hide_keyboard
   scroll_label_on_screen "Button size"
-  read -r lx1 ly1 lx2 ly2 <<< "$(e2e_node_bounds "40")"
+  read -r lx1 ly1 lx2 ly2 <<< "$(e2e_node_bounds "24")"
   read -r rx1 ry1 rx2 ry2 <<< "$(e2e_node_bounds "96")"
   y=$(( ly1 - 40 ))
   if [ "$y" -le 0 ]; then y=$(( (ly1 + ly2) / 2 - 80 )); fi
@@ -157,7 +157,7 @@ swipe_slider() {
   else
     x=$(( (lx1 + lx2) / 2 ))
   fi
-  echo "slider tap $x $y (labels 40=$lx1,$ly1 96=$rx1,$ry1)"
+  echo "slider tap $x $y (labels 24=$lx1,$ly1 96=$rx1,$ry1)"
   e2e_screenshot "slider-before-${toward}"
   adb_e shell input tap "$x" "$y"
   sleep 0.6
@@ -255,13 +255,13 @@ e2e_screenshot 05-dragged-96
 hide_keyboard
 
 swipe_slider min
-wait_size_label 40
-if [ "$(pref_size)" != "40" ]; then
-  echo "slider did not persist 40" >&2
+wait_size_label 24
+if [ "$(pref_size)" != "24" ]; then
+  echo "slider did not persist 24" >&2
   exit 1
 fi
 RECT=$(show_keyboard)
-assert_overlay_dp 40 "$RECT"
+assert_overlay_dp 24 "$RECT"
 read -r X1 Y1 X2 Y2 <<< "$RECT"
 NCX=$(((X1 + X2) / 2))
 NCY=$(((Y1 + Y2) / 2))
@@ -279,7 +279,7 @@ adb_e shell "run-as $PKG sh -c 'if [ -f shared_prefs/settings.xml ]; then grep -
 adb_e shell am force-stop "$PKG"
 launch_ready
 e2e_wait_text "Button size" 20
-wait_size_label 40
+wait_size_label 24
 swipe_slider max
 wait_size_label 96
 RECT=$(show_keyboard)

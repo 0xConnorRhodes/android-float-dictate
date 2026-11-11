@@ -28,6 +28,28 @@ class SettingsStore(context: Context) {
 
     fun buttonSizeDp(): Int = snapButtonDp(prefs.getInt(KEY_BTN_SIZE, DEFAULT_BUTTON_DP))
 
+    /** Idle background color (ARGB). Recording/transcribing keep status colors. */
+    fun buttonBgColor(): Int = prefs.getInt(KEY_BTN_BG, DEFAULT_BUTTON_BG)
+
+    /** Idle microphone glyph color (ARGB), independent of the background. */
+    fun buttonFgColor(): Int = prefs.getInt(KEY_BTN_FG, DEFAULT_BUTTON_FG)
+
+    /** Whole-button opacity, percent. Applies in every phase. */
+    fun buttonOpacityPercent(): Int =
+        snapOpacityPercent(prefs.getInt(KEY_BTN_OPACITY, DEFAULT_BUTTON_OPACITY))
+
+    fun saveButtonBgColor(argb: Int) {
+        prefs.edit().putInt(KEY_BTN_BG, argb or (0xFF shl 24)).apply()
+    }
+
+    fun saveButtonFgColor(argb: Int) {
+        prefs.edit().putInt(KEY_BTN_FG, argb or (0xFF shl 24)).apply()
+    }
+
+    fun saveButtonOpacityPercent(percent: Int) {
+        prefs.edit().putInt(KEY_BTN_OPACITY, snapOpacityPercent(percent)).apply()
+    }
+
     /**
      * Write [button_size_dp]. If the user has dragged the mic, rewrite the
      * saved top-left so the button's center stays put as the diameter changes.
@@ -100,21 +122,39 @@ class SettingsStore(context: Context) {
         const val KEY_MODEL = "model"
         const val KEY_ENDPOINT = "endpoint"
         const val KEY_BTN_SIZE = "button_size_dp"
+        const val KEY_BTN_BG = "button_bg_color"
+        const val KEY_BTN_FG = "button_fg_color"
+        const val KEY_BTN_OPACITY = "button_opacity"
         private const val KEY_BTN_X = "button_x_frac"
         private const val KEY_BTN_Y = "button_y_frac"
         const val DEFAULT_MODEL = "whisper-large-v3-turbo"
         const val DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions"
         const val DEFAULT_BUTTON_DP = 56
-        const val MIN_BUTTON_DP = 40
+        const val MIN_BUTTON_DP = 24
         const val MAX_BUTTON_DP = 96
         const val BUTTON_DP_STEP = 4
         const val BUTTON_PAD_AT_DEFAULT_DP = 14
+        const val DEFAULT_BUTTON_BG = 0xFF1565C0.toInt()
+        const val DEFAULT_BUTTON_FG = 0xFFFFFFFF.toInt()
+        const val MIN_BUTTON_OPACITY = 20
+        const val MAX_BUTTON_OPACITY = 100
+        const val DEFAULT_BUTTON_OPACITY = 100
+        const val BUTTON_OPACITY_STEP = 5
 
         fun snapButtonDp(value: Int): Int {
             val clamped = value.coerceIn(MIN_BUTTON_DP, MAX_BUTTON_DP)
             val n = ((clamped - MIN_BUTTON_DP).toFloat() / BUTTON_DP_STEP).roundToInt()
             return (MIN_BUTTON_DP + n * BUTTON_DP_STEP).coerceIn(MIN_BUTTON_DP, MAX_BUTTON_DP)
         }
+
+        fun snapOpacityPercent(value: Int): Int {
+            val clamped = value.coerceIn(MIN_BUTTON_OPACITY, MAX_BUTTON_OPACITY)
+            val n = ((clamped - MIN_BUTTON_OPACITY).toFloat() / BUTTON_OPACITY_STEP).roundToInt()
+            return (MIN_BUTTON_OPACITY + n * BUTTON_OPACITY_STEP)
+                .coerceIn(MIN_BUTTON_OPACITY, MAX_BUTTON_OPACITY)
+        }
+
+        fun opacityFraction(percent: Int): Float = snapOpacityPercent(percent) / 100f
 
         fun paddingDp(sizeDp: Int): Int {
             val size = snapButtonDp(sizeDp)

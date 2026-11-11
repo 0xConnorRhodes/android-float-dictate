@@ -17,9 +17,19 @@ class ButtonSizeTest {
     }
 
     @Test
+    fun smallSizesSnapToTheNewMinimum() {
+        assertEquals(24, SettingsStore.snapButtonDp(24))
+        assertEquals(24, SettingsStore.snapButtonDp(10))
+        assertEquals(24, SettingsStore.snapButtonDp(25))
+        assertEquals(28, SettingsStore.snapButtonDp(26))
+        assertEquals(28, SettingsStore.snapButtonDp(28))
+    }
+
+    @Test
     fun paddingScalesWithSize() {
         assertEquals(14, SettingsStore.paddingDp(56))
         assertEquals(10, SettingsStore.paddingDp(40))
         assertEquals(24, SettingsStore.paddingDp(96))
+        assertEquals(6, SettingsStore.paddingDp(24))
     }
 }

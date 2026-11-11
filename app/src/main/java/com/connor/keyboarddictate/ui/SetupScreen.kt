@@ -11,6 +11,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -72,6 +75,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -93,6 +97,9 @@ fun SetupScreen() {
     var model by remember { mutableStateOf(initial.model) }
     var endpoint by remember { mutableStateOf(initial.endpoint) }
     var buttonSizeDp by remember { mutableIntStateOf(store.buttonSizeDp()) }
+    var buttonBg by remember { mutableIntStateOf(store.buttonBgColor()) }
+    var buttonFg by remember { mutableIntStateOf(store.buttonFgColor()) }
+    var buttonOpacity by remember { mutableIntStateOf(store.buttonOpacityPercent()) }
     var revealKey by remember { mutableStateOf(false) }
     var field by remember { mutableStateOf<EditText?>(null) }
     var resumeTick by remember { mutableIntStateOf(0) }
@@ -158,6 +165,22 @@ fun SetupScreen() {
         )
     }
 
+    fun persistBg(argb: Int) {
+        buttonBg = argb
+        store.saveButtonBgColor(argb)
+    }
+
+    fun persistFg(argb: Int) {
+        buttonFg = argb
+        store.saveButtonFgColor(argb)
+    }
+
+    fun persistOpacity(percent: Int) {
+        val snapped = SettingsStore.snapOpacityPercent(percent)
+        buttonOpacity = snapped
+        store.saveButtonOpacityPercent(snapped)
+    }
+
     // safeDrawing keeps the title below the status bar. Union with the IME
     // inset shrinks the scroll viewport to the space above the keyboard, so
     // the focused field can scroll into view instead of sitting behind it.
@@ -209,10 +232,16 @@ fun SetupScreen() {
                     "and drag it if you want it somewhere else. The button leaves when the keyboard does.",
                 color = ink,
             )
-            ButtonSizeCard(
+            ButtonAppearanceCard(
                 sizeDp = buttonSizeDp,
+                bgArgb = buttonBg,
+                fgArgb = buttonFg,
+                opacityPercent = buttonOpacity,
                 ink = ink,
                 onSize = { persistSize(it) },
+                onBg = { persistBg(it) },
+                onFg = { persistFg(it) },
+                onOpacity = { persistOpacity(it) },
             )
             Button(onClick = {
                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -292,12 +321,34 @@ fun SetupScreen() {
     }
 }
 
-private val OverlayIdleBlue = Color(0xFF1565C0)
 private val SizeSteps =
     ((SettingsStore.MAX_BUTTON_DP - SettingsStore.MIN_BUTTON_DP) / SettingsStore.BUTTON_DP_STEP) - 1
+private val OpacitySteps =
+    ((SettingsStore.MAX_BUTTON_OPACITY - SettingsStore.MIN_BUTTON_OPACITY) /
+        SettingsStore.BUTTON_OPACITY_STEP) - 1
+
+/** Preset swatches offered for both the background and the mic glyph. */
+private val ButtonColorPresets = listOf(
+    0xFF1565C0.toInt(), 0xFFC62828.toInt(), 0xFF2E7D32.toInt(), 0xFF6A1B9A.toInt(),
+    0xFFEF6C00.toInt(), 0xFF00838F.toInt(), 0xFFF9A825.toInt(), 0xFF37474F.toInt(),
+    0xFF000000.toInt(), 0xFFFFFFFF.toInt(),
+)
+
+private fun hex6(argb: Int): String = "%06X".format(argb and 0xFFFFFF)
 
 @Composable
-private fun ButtonSizeCard(sizeDp: Int, ink: Color, onSize: (Int) -> Unit) {
+private fun ButtonAppearanceCard(
+    sizeDp: Int,
+    bgArgb: Int,
+    fgArgb: Int,
+    opacityPercent: Int,
+    ink: Color,
+    onSize: (Int) -> Unit,
+    onBg: (Int) -> Unit,
+    onFg: (Int) -> Unit,
+    onOpacity: (Int) -> Unit,
+) {
+    var pickerFor by remember { mutableStateOf<String?>(null) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -306,37 +357,39 @@ private fun ButtonSizeCard(sizeDp: Int, ink: Color, onSize: (Int) -> Unit) {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Button size", style = MaterialTheme.typography.titleMedium, color = ink)
-                Text(
-                    "$sizeDp dp",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+            Text("Button appearance", style = MaterialTheme.typography.titleMedium, color = ink)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(96.dp),
+                    .height(110.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
                     modifier = Modifier
                         .size(sizeDp.dp)
-                        .background(OverlayIdleBlue, CircleShape),
+                        .alpha(SettingsStore.opacityFraction(opacityPercent))
+                        .background(Color(bgArgb), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_mic),
                         contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size((sizeDp * 0.5f).dp),
+                        tint = Color(fgArgb),
+                        modifier = Modifier.size((sizeDp - 2 * SettingsStore.paddingDp(sizeDp)).dp),
                     )
                 }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Button size", style = MaterialTheme.typography.bodyMedium, color = ink)
+                Text(
+                    "$sizeDp dp",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
             Slider(
                 value = sizeDp.toFloat(),
@@ -354,12 +407,187 @@ private fun ButtonSizeCard(sizeDp: Int, ink: Color, onSize: (Int) -> Unit) {
                 Text("${SettingsStore.MIN_BUTTON_DP}", style = MaterialTheme.typography.bodySmall, color = ink)
                 Text("${SettingsStore.MAX_BUTTON_DP}", style = MaterialTheme.typography.bodySmall, color = ink)
             }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Transparency", style = MaterialTheme.typography.bodyMedium, color = ink)
+                Text(
+                    "$opacityPercent%",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Slider(
+                value = opacityPercent.toFloat(),
+                onValueChange = { onOpacity(it.roundToInt()) },
+                valueRange = SettingsStore.MIN_BUTTON_OPACITY.toFloat()..SettingsStore.MAX_BUTTON_OPACITY.toFloat(),
+                steps = OpacitySteps,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = "Button transparency" },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("${SettingsStore.MIN_BUTTON_OPACITY}%", style = MaterialTheme.typography.bodySmall, color = ink)
+                Text("${SettingsStore.MAX_BUTTON_OPACITY}%", style = MaterialTheme.typography.bodySmall, color = ink)
+            }
+            Text("Background color", style = MaterialTheme.typography.bodyMedium, color = ink)
+            ColorSwatchRow(
+                selected = bgArgb,
+                descPrefix = "Background color",
+                customLabel = "Custom background",
+                onPick = onBg,
+                onCustom = { pickerFor = "bg" },
+            )
+            Text("Icon color", style = MaterialTheme.typography.bodyMedium, color = ink)
+            ColorSwatchRow(
+                selected = fgArgb,
+                descPrefix = "Icon color",
+                customLabel = "Custom icon",
+                onPick = onFg,
+                onCustom = { pickerFor = "fg" },
+            )
             Text(
-                "Applies as you drag. Same size as the overlay on the keyboard.",
+                "Changes apply right away, to this preview and the overlay on the " +
+                    "keyboard. Recording still turns the button red and transcribing gray.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+    if (pickerFor != null) {
+        ColorPickerDialog(
+            title = if (pickerFor == "bg") "Background color" else "Icon color",
+            initial = if (pickerFor == "bg") bgArgb else fgArgb,
+            ink = ink,
+            onDismiss = { pickerFor = null },
+            onPick = { argb ->
+                if (pickerFor == "bg") onBg(argb) else onFg(argb)
+                pickerFor = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun ColorSwatchRow(
+    selected: Int,
+    descPrefix: String,
+    customLabel: String,
+    onPick: (Int) -> Unit,
+    onCustom: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ButtonColorPresets.chunked(5).forEach { rowColors ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                rowColors.forEach { argb ->
+                    ColorSwatch(argb = argb, selected = selected, descPrefix = descPrefix, onPick = onPick)
+                }
+            }
+        }
+        TextButton(onClick = onCustom) { Text(customLabel) }
+    }
+}
+
+@Composable
+private fun ColorSwatch(argb: Int, selected: Int, descPrefix: String, onPick: (Int) -> Unit) {
+    val isSelected = argb == selected
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .background(Color(argb), CircleShape)
+            .border(
+                width = if (isSelected) 3.dp else 1.dp,
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outline
+                },
+                shape = CircleShape,
+            )
+            .clickable { onPick(argb) }
+            .semantics { contentDescription = "$descPrefix #${hex6(argb)}" },
+    )
+}
+
+@Composable
+private fun ColorPickerDialog(
+    title: String,
+    initial: Int,
+    ink: Color,
+    onDismiss: () -> Unit,
+    onPick: (Int) -> Unit,
+) {
+    var red by remember { mutableIntStateOf(android.graphics.Color.red(initial)) }
+    var green by remember { mutableIntStateOf(android.graphics.Color.green(initial)) }
+    var blue by remember { mutableIntStateOf(android.graphics.Color.blue(initial)) }
+    val argb = android.graphics.Color.rgb(red, green, blue)
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = ink)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .background(Color(argb), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_mic),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                }
+                ChannelSlider("Red", red, ink) { red = it }
+                ChannelSlider("Green", green, ink) { green = it }
+                ChannelSlider("Blue", blue, ink) { blue = it }
+                Text("#${hex6(argb)}", style = MaterialTheme.typography.bodyMedium, color = ink)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Button(onClick = { onPick(argb) }) { Text("OK") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelSlider(label: String, value: Int, ink: Color, onValue: (Int) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = ink)
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onValue(it.roundToInt()) },
+            valueRange = 0f..255f,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { contentDescription = "Custom $label value" },
+        )
+        Text("$value", style = MaterialTheme.typography.bodyMedium, color = ink)
     }
 }
 

@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
+import android.content.res.ColorStateList
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
@@ -79,7 +80,11 @@ class DictateAccessibilityService : AccessibilityService() {
         Log.i(TAG, "button drag started")
     }
     private val sizeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == SettingsStore.KEY_BTN_SIZE) handler.post { onSizePrefChanged() }
+        when (key) {
+            SettingsStore.KEY_BTN_SIZE -> handler.post { onSizePrefChanged() }
+            SettingsStore.KEY_BTN_BG, SettingsStore.KEY_BTN_FG, SettingsStore.KEY_BTN_OPACITY ->
+                handler.post { paintButton() }
+        }
     }
 
     override fun onServiceConnected() {
@@ -277,15 +282,33 @@ class DictateAccessibilityService : AccessibilityService() {
 
     private fun paintButton() {
         val view = button ?: return
-        val color = when (phase) {
-            Phase.IDLE -> 0xFF1565C0.toInt()
-            Phase.RECORDING -> 0xFFC62828.toInt()
-            Phase.TRANSCRIBING -> 0xFF546E7A.toInt()
+        val store = SettingsStore(this)
+        // Opacity is the whole button's, background and glyph together, and
+        // holds in every phase. The custom colors are the idle look only:
+        // recording and transcribing keep their status colors so the state
+        // change stays unmistakable.
+        view.alpha = SettingsStore.opacityFraction(store.buttonOpacityPercent())
+        val bg: Int
+        val fg: Int
+        when (phase) {
+            Phase.IDLE -> {
+                bg = store.buttonBgColor()
+                fg = store.buttonFgColor()
+            }
+            Phase.RECORDING -> {
+                bg = 0xFFC62828.toInt()
+                fg = 0xFFFFFFFF.toInt()
+            }
+            Phase.TRANSCRIBING -> {
+                bg = 0xFF546E7A.toInt()
+                fg = 0xFFFFFFFF.toInt()
+            }
         }
         view.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(color)
+            setColor(bg)
         }
+        view.imageTintList = ColorStateList.valueOf(fg)
         view.contentDescription = when (phase) {
             Phase.IDLE -> "Start dictation"
             Phase.RECORDING -> "Stop dictation"

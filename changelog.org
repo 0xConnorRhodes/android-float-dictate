@@ -2,6 +2,18 @@
 
 User-facing changes to the keyboard_dictate Android app. Newest first.
 
+* Button appearance: smaller sizes, colors, transparency
+<2026-11-10 Tue>
+
+The setup screen's appearance card now goes further. The size slider
+reaches down to 24 dp (was 40), so the mic can be much smaller; the top
+stays 96 dp. Background and microphone colors are pickable from preset
+swatches or a custom red/green/blue mixer, and a transparency slider
+(20 to 100 percent) fades the whole button. Everything applies to the
+overlay as you change it and is remembered on this phone. Recording
+still turns the button red and transcribing gray; the picked colors
+are the idle look.
+
 * Button size is adjustable
 <2026-11-10 Tue>
 

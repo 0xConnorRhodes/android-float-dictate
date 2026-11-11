@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# Appearance: preset background and icon colors plus the transparency
+# slider write their prefs, the live overlay picks the colors up, the
+# choices survive a relaunch, and the custom color dialog opens and
+# cancels without touching the saved color.
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+PKG="${E2E_PKG:?}"
+
+adb_e shell wm size reset >/dev/null 2>&1 || true
+adb_e shell wm density reset >/dev/null 2>&1 || true
+adb_e shell settings put secure show_ime_with_hard_keyboard 1
+
+enable_a11y() {
+  local comp="$PKG/$PKG.DictateAccessibilityService"
+  local cur next
+  cur=$(adb_e shell settings get secure enabled_accessibility_services | tr -d '\r')
+  if [ -z "$cur" ] || [ "$cur" = "null" ]; then
+    next="$comp"
+  else
+    case "$cur" in
+      *"$comp"*) next="$cur" ;;
+      *) next="$cur:$comp" ;;
+    esac
+  fi
+  adb_e shell settings put secure enabled_accessibility_services "$next"
+  adb_e shell settings put secure accessibility_enabled 1
+}
+
+ime_shown() {
+  local out
+  out=$(adb_e shell dumpsys input_method | tr -d '\r' || true)
+  case "$out" in
+    *mInputShown=true*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+button_rect() {
+  local out
+  out=$(adb_e shell dumpsys window | tr -d '\r' || true)
+  printf '%s\n' "$out" | sed -nE 's/.*KeyboardDictateButton, frame=\[Rect\(([0-9]+), ([0-9]+) - ([0-9]+), ([0-9]+)\).*/\1 \2 \3 \4/p' | tail -1
+}
+status_bottom() {
+  local out
+  out=$(adb_e shell dumpsys window | tr -d '\r' || true)
+  printf '%s\n' "$out" | sed -nE \
+    -e 's/.*type=statusBars frame=\[0,0\]\[[0-9]+,([0-9]+)\].*/\1/p' \
+    -e 's/.*StatusBar, frame=\[Rect\(0, 0 - [0-9]+, ([0-9]+)\).*/\1/p' | head -1
+}
+ime_top() {
+  local out
+  out=$(adb_e shell dumpsys window | tr -d '\r' || true)
+  printf '%s\n' "$out" | python3 -c '
+import re, sys
+text = sys.stdin.read()
+m = re.search(r"type=ime frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\][^\n]*visible=true", text)
+if not m:
+    m = re.search(r"type=ime[^\n]*visibleFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", text)
+if not m:
+    sys.exit(1)
+print(m.group(2))
+'
+}
+screen_height() {
+  adb_e shell wm size | tr -d '\r' | sed -n 's/.*x\([0-9][0-9]*\).*/\1/p' | tail -1
+}
+pref_int() {
+  adb_e shell "run-as $PKG cat shared_prefs/settings.xml" 2>/dev/null | tr -d '\r' \
+    | sed -n "s/.*name=\"$1\" value=\"\(-\?[0-9][0-9]*\)\".*/\1/p" | tail -1
+}
+argb_int() { # RRGGBB -> signed ARGB int with FF alpha
+  python3 -c "v = 0xFF000000 + 0x$1; print(v - 2**32 if v >= 2**31 else v)"
+}
+
+scroll_label_on_screen() {
+  local label="$1"
+  local h sb y1 y2 bottom from to
+  h=$(screen_height)
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
+    sb=$(status_bottom)
+    if ime_shown; then bottom=$(ime_top); else bottom=$((h - 180)); fi
+    y1=""; y2=""
+    read -r _ y1 _ y2 <<< "$(e2e_node_bounds "$label" 2>/dev/null || true)" || true
+    if [ -n "${y2:-}" ] && [ "$y1" -gt "${sb:-0}" ] && [ "$y2" -lt "$bottom" ]; then
+      return 0
+    fi
+    from=$(( ${sb:-100} + 180 ))
+    to=$((bottom - 100))
+    if [ "$to" -le $((from + 200)) ]; then to=$((from + 500)); fi
+    if [ -n "${y2:-}" ] && [ "$y2" -ge "$bottom" ]; then
+      adb_e shell input swipe 80 "$to" 80 "$from" 280
+    else
+      adb_e shell input swipe 80 "$from" 80 "$to" 280
+    fi
+    sleep 0.35
+  done
+  echo "could not scroll $label on screen" >&2
+  exit 1
+}
+
+show_keyboard() {
+  scroll_label_on_screen "Show keyboard"
+  e2e_tap_text "Show keyboard"
+  local rect="" i
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    rect=$(button_rect)
+    if [ -n "$rect" ] && ime_shown; then
+      printf '%s\n' "$rect"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "button did not appear with the keyboard" >&2
+  exit 1
+}
+
+hide_keyboard() {
+  scroll_label_on_screen "Hide keyboard"
+  e2e_tap_text "Hide keyboard"
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    if ! ime_shown && [ -z "$(button_rect)" ]; then return 0; fi
+    sleep 1
+  done
+}
+
+launch_ready() {
+  e2e_launch "$PKG/.MainActivity"
+  e2e_wait_text "Keyboard Dictate" 20
+  enable_a11y
+  sleep 2
+}
+
+assert_pref() { # KEY EXPECTED LABEL
+  local got
+  got=$(pref_int "$1")
+  echo "pref $1=${got:-missing} want $2"
+  if [ "${got:-}" != "$2" ]; then
+    echo "pref $1 is ${got:-missing}, want $2 ($3)" >&2
+    adb_e shell "run-as $PKG cat shared_prefs/settings.xml" >&2 || true
+    exit 1
+  fi
+}
+
+launch_ready
+adb_e shell "run-as $PKG rm -f shared_prefs/settings.xml" >/dev/null 2>&1 || true
+adb_e shell am force-stop "$PKG"
+launch_ready
+e2e_wait_text "Button appearance" 20
+e2e_screenshot 01-appearance-default
+
+# Background: pick the red preset swatch.
+scroll_label_on_screen "Background color"
+e2e_tap_text "Background color #C62828"
+sleep 0.5
+assert_pref button_bg_color "$(argb_int C62828)" "red background preset"
+e2e_screenshot 02-background-red
+
+# Icon: pick the black preset swatch.
+scroll_label_on_screen "Icon color"
+e2e_tap_text "Icon color #000000"
+sleep 0.5
+assert_pref button_fg_color "$(argb_int 000000)" "black icon preset"
+
+# Transparency: tap the slider's minimum end (just above the "20%" label).
+scroll_label_on_screen "Transparency"
+read -r LX1 LY1 LX2 LY2 <<< "$(e2e_node_bounds "20%")"
+TY=$(( LY1 - 40 ))
+if [ "$TY" -le 0 ]; then TY=$(( (LY1 + LY2) / 2 - 80 )); fi
+TX=$(( (LX1 + LX2) / 2 ))
+echo "opacity slider tap $TX $TY (label 20%=$LX1,$LY1)"
+adb_e shell input tap "$TX" "$TY"
+sleep 0.6
+e2e_wait_text "20%" 10
+assert_pref button_opacity 20 "transparency minimum"
+e2e_screenshot 03-opacity-20
+
+# The live overlay takes the new look: it still appears with the keyboard.
+RECT=$(show_keyboard)
+echo "overlay rect with custom look: $RECT"
+e2e_screenshot 04-overlay-custom
+hide_keyboard
+
+# Custom color dialog opens and cancels without changing the saved color.
+scroll_label_on_screen "Icon color"
+e2e_tap_text "Custom icon"
+e2e_wait_text "Custom Red value" 10
+e2e_screenshot 05-custom-dialog
+e2e_tap_text "Cancel"
+sleep 0.5
+assert_pref button_fg_color "$(argb_int 000000)" "cancel kept the icon color"
+
+# Everything survives a relaunch.
+adb_e shell am force-stop "$PKG"
+launch_ready
+e2e_wait_text "Button appearance" 20
+assert_pref button_bg_color "$(argb_int C62828)" "background after relaunch"
+assert_pref button_fg_color "$(argb_int 000000)" "icon after relaunch"
+assert_pref button_opacity 20 "opacity after relaunch"
+scroll_label_on_screen "Transparency"
+e2e_wait_text "20%" 10
+e2e_screenshot 06-after-relaunch
+echo "appearance checks passed"
