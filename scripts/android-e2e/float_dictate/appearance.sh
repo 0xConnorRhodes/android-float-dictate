@@ -105,8 +105,30 @@ scroll_label_on_screen() {
   exit 1
 }
 
+# The Show/Hide keyboard buttons live near the top of the screen, far
+# above where the appearance steps end up scrolled; hunt upward for them.
+scroll_up_to() {
+  local label="$1"
+  local i sx sy ey y1 y2
+  local starts=("540 700" "120 650" "860 750" "540 900")
+  for i in $(seq 1 20); do
+    y1=""; y2=""
+    read -r _ y1 _ y2 <<< "$(e2e_node_bounds "$label" 2>/dev/null || true)" || true
+    if [ -n "${y2:-}" ] && [ "$y1" -gt 120 ] && [ "$y2" -lt 2200 ]; then
+      return 0
+    fi
+    read -r sx sy <<< "${starts[$(( (i - 1) % ${#starts[@]} ))]}"
+    ey=$(( sy + 800 ))
+    if [ "$ey" -gt 2200 ]; then ey=2200; fi
+    adb_e shell input swipe "$sx" "$sy" "$sx" "$ey" 300
+    sleep 0.35
+  done
+  echo "could not scroll up to $label" >&2
+  exit 1
+}
+
 show_keyboard() {
-  scroll_label_on_screen "Show keyboard"
+  scroll_up_to "Show keyboard"
   e2e_tap_text "Show keyboard"
   local rect="" i
   for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
@@ -122,7 +144,7 @@ show_keyboard() {
 }
 
 hide_keyboard() {
-  scroll_label_on_screen "Hide keyboard"
+  scroll_up_to "Hide keyboard"
   e2e_tap_text "Hide keyboard"
   local i
   for i in 1 2 3 4 5 6 7 8 9 10; do
