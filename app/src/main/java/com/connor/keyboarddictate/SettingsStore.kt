@@ -1,6 +1,8 @@
 package com.connor.keyboarddictate
 
 import android.content.Context
+import android.content.SharedPreferences
+import kotlin.math.roundToInt
 
 /**
  * Private shared preferences. Android keeps this directory across updates of
@@ -24,6 +26,47 @@ class SettingsStore(context: Context) {
             .apply()
     }
 
+    fun buttonSizeDp(): Int = snapButtonDp(prefs.getInt(KEY_BTN_SIZE, DEFAULT_BUTTON_DP))
+
+    /**
+     * Write [button_size_dp]. If the user has dragged the mic, rewrite the
+     * saved top-left so the button's center stays put as the diameter changes.
+     */
+    fun saveButtonSizeDp(
+        dp: Int,
+        screenWidth: Int,
+        screenHeight: Int,
+        density: Float,
+        statusTop: Int,
+        marginPx: Int,
+    ) {
+        val newDp = snapButtonDp(dp)
+        val oldDp = buttonSizeDp()
+        val edit = prefs.edit().putInt(KEY_BTN_SIZE, newDp)
+        if (newDp != oldDp) {
+            val saved = buttonAnchor()
+            if (saved != null && density > 0f && screenWidth > 0 && screenHeight > 0) {
+                val oldPx = (oldDp * density).toInt()
+                val newPx = (newDp * density).toInt()
+                val oldX = (saved.first * screenWidth).toInt()
+                val oldY = (saved.second * screenHeight).toInt()
+                val kept = ButtonPlacement.keepCenter(
+                    oldX = oldX,
+                    oldY = oldY,
+                    oldSize = oldPx,
+                    newSize = newPx,
+                    screenWidth = screenWidth,
+                    screenHeight = screenHeight,
+                    statusTop = statusTop,
+                    margin = marginPx,
+                )
+                edit.putFloat(KEY_BTN_X, kept.x.toFloat() / screenWidth)
+                    .putFloat(KEY_BTN_Y, kept.y.toFloat() / screenHeight)
+            }
+        }
+        edit.apply()
+    }
+
     /** Top-left of the mic as fractions of the screen it was dragged on. */
     fun buttonAnchor(): Pair<Float, Float>? {
         if (!prefs.contains(KEY_BTN_X) || !prefs.contains(KEY_BTN_Y)) return null
@@ -41,6 +84,14 @@ class SettingsStore(context: Context) {
             .commit()
     }
 
+    fun register(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregister(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
     data class Settings(val apiKey: String, val model: String, val endpoint: String)
 
     companion object {
@@ -48,9 +99,26 @@ class SettingsStore(context: Context) {
         const val KEY_API = "api_key"
         const val KEY_MODEL = "model"
         const val KEY_ENDPOINT = "endpoint"
+        const val KEY_BTN_SIZE = "button_size_dp"
         private const val KEY_BTN_X = "button_x_frac"
         private const val KEY_BTN_Y = "button_y_frac"
         const val DEFAULT_MODEL = "whisper-large-v3-turbo"
         const val DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions"
+        const val DEFAULT_BUTTON_DP = 56
+        const val MIN_BUTTON_DP = 40
+        const val MAX_BUTTON_DP = 96
+        const val BUTTON_DP_STEP = 4
+        const val BUTTON_PAD_AT_DEFAULT_DP = 14
+
+        fun snapButtonDp(value: Int): Int {
+            val clamped = value.coerceIn(MIN_BUTTON_DP, MAX_BUTTON_DP)
+            val n = ((clamped - MIN_BUTTON_DP).toFloat() / BUTTON_DP_STEP).roundToInt()
+            return (MIN_BUTTON_DP + n * BUTTON_DP_STEP).coerceIn(MIN_BUTTON_DP, MAX_BUTTON_DP)
+        }
+
+        fun paddingDp(sizeDp: Int): Int {
+            val size = snapButtonDp(sizeDp)
+            return (BUTTON_PAD_AT_DEFAULT_DP * size) / DEFAULT_BUTTON_DP
+        }
     }
 }

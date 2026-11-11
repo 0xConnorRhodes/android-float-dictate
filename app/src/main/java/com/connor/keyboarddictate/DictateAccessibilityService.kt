@@ -3,6 +3,7 @@ package com.connor.keyboarddictate
 import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -71,10 +72,14 @@ class DictateAccessibilityService : AccessibilityService() {
     private var originY = 0
     private var currentX = 0
     private var currentY = 0
+    private var appliedSizePx = 0
     private val longPress = Runnable {
         dragging = true
         button?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         Log.i(TAG, "button drag started")
+    }
+    private val sizeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == SettingsStore.KEY_BTN_SIZE) handler.post { onSizePrefChanged() }
     }
 
     override fun onServiceConnected() {
@@ -82,6 +87,7 @@ class DictateAccessibilityService : AccessibilityService() {
         // Flags and event types live in the XML config. Pushing a new
         // serviceInfo from here makes the system rebind the service, which
         // reconnects, pushes again, and the process never stays up.
+        SettingsStore(this).register(sizeListener)
         Log.i(TAG, "service connected")
         syncButton()
     }
@@ -105,6 +111,7 @@ class DictateAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        SettingsStore(this).unregister(sizeListener)
         stopRecorderQuietly()
         leaveForeground()
         hideNow()
@@ -180,7 +187,7 @@ class DictateAccessibilityService : AccessibilityService() {
 
     private fun showAt(bounds: Rect) {
         val view = ensureButton()
-        val size = dp(BUTTON_DP)
+        val size = buttonSizePx()
         val margin = dp(10)
         val metrics = overlayWindowManager().currentWindowMetrics
         val screen = metrics.bounds
@@ -220,6 +227,7 @@ class DictateAccessibilityService : AccessibilityService() {
         } else {
             wm.updateViewLayout(view, lp)
         }
+        appliedSizePx = size
         if (source == "drag") return
         val line = "button shown x=$currentX y=$currentY size=$size source=$source phase=$phase"
         if (line != lastButtonLog) {
@@ -250,8 +258,6 @@ class DictateAccessibilityService : AccessibilityService() {
         val created = ImageView(this).apply {
             setImageResource(R.drawable.ic_mic)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            val pad = dp(14)
-            setPadding(pad, pad, pad, pad)
             isClickable = true
             isLongClickable = true
             isFocusable = false
@@ -264,6 +270,7 @@ class DictateAccessibilityService : AccessibilityService() {
             setOnTouchListener { _, event -> onButtonTouch(event) }
         }
         button = created
+        applyButtonPadding(created)
         paintButton()
         return created
     }
@@ -349,7 +356,7 @@ class DictateAccessibilityService : AccessibilityService() {
 
     private fun moveDraggedButton(dx: Float, dy: Float) {
         val view = button ?: return
-        val size = dp(BUTTON_DP)
+        val size = buttonSizePx()
         val margin = dp(10)
         val metrics = overlayWindowManager().currentWindowMetrics
         val screen = metrics.bounds
@@ -698,12 +705,59 @@ class DictateAccessibilityService : AccessibilityService() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    private fun buttonSizePx(): Int = dp(SettingsStore(this).buttonSizeDp())
+
+    private fun applyButtonPadding(view: ImageView) {
+        val pad = dp(SettingsStore.paddingDp(SettingsStore(this).buttonSizeDp()))
+        view.setPadding(pad, pad, pad, pad)
+    }
+
+    private fun onSizePrefChanged() {
+        if (dragging) return
+        val newSize = buttonSizePx()
+        val view = button
+        if (view == null) {
+            appliedSizePx = newSize
+            return
+        }
+        applyButtonPadding(view)
+        if (!buttonAdded) {
+            appliedSizePx = newSize
+            return
+        }
+        if (SettingsStore(this).buttonAnchor() != null && appliedSizePx > 0) {
+            val margin = dp(10)
+            val metrics = overlayWindowManager().currentWindowMetrics
+            val screen = metrics.bounds
+            val status = metrics.windowInsets
+                .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())
+                .top
+            val kept = ButtonPlacement.keepCenter(
+                oldX = currentX,
+                oldY = currentY,
+                oldSize = appliedSizePx,
+                newSize = newSize,
+                screenWidth = screen.width(),
+                screenHeight = screen.height(),
+                statusTop = status,
+                margin = margin,
+            )
+            currentX = kept.x
+            currentY = kept.y
+            lastButtonLog = null
+            applyLayout(view, newSize, "size")
+        } else {
+            lastButtonLog = null
+            appliedSizePx = newSize
+            syncButton()
+        }
+    }
+
     companion object {
         private const val TAG = "KeyboardDictate"
         const val WINDOW_TITLE = "KeyboardDictateButton"
         private const val CHANNEL = "dictation"
         private const val NOTIF_ID = 7
-        private const val BUTTON_DP = 56
         private const val MIN_IME_DP = 80
         private const val SETTLE_MS = 280L
         private const val HIDE_CONFIRM_MS = 150L

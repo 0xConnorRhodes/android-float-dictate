@@ -5,11 +5,14 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
+import android.view.WindowManager
 import android.widget.EditText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -20,18 +23,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
@@ -54,6 +64,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -64,18 +77,22 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.connor.keyboarddictate.R
 import com.connor.keyboarddictate.SettingsStore
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SetupScreen() {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val store = remember { SettingsStore(context) }
     val initial = remember { store.get() }
     var apiKey by remember { mutableStateOf(initial.apiKey) }
     var model by remember { mutableStateOf(initial.model) }
     var endpoint by remember { mutableStateOf(initial.endpoint) }
+    var buttonSizeDp by remember { mutableIntStateOf(store.buttonSizeDp()) }
     var revealKey by remember { mutableStateOf(false) }
     var field by remember { mutableStateOf<EditText?>(null) }
     var resumeTick by remember { mutableIntStateOf(0) }
@@ -118,6 +135,27 @@ fun SetupScreen() {
 
     fun persist(key: String = apiKey, nextModel: String = model, nextEndpoint: String = endpoint) {
         store.save(SettingsStore.Settings(key, nextModel, nextEndpoint))
+    }
+
+    fun persistSize(next: Int) {
+        val snapped = SettingsStore.snapButtonDp(next)
+        if (snapped == buttonSizeDp && snapped == store.buttonSizeDp()) return
+        buttonSizeDp = snapped
+        val wm = context.getSystemService(WindowManager::class.java)
+        val metrics = wm.currentWindowMetrics
+        val screen = metrics.bounds
+        val status = metrics.windowInsets
+            .getInsetsIgnoringVisibility(android.view.WindowInsets.Type.statusBars())
+            .top
+        val marginPx = (10 * density.density).roundToInt()
+        store.saveButtonSizeDp(
+            snapped,
+            screen.width(),
+            screen.height(),
+            density.density,
+            status,
+            marginPx,
+        )
     }
 
     // safeDrawing keeps the title below the status bar. Union with the IME
@@ -170,6 +208,11 @@ fun SetupScreen() {
                     "The words go into the field you were typing in. Long-press the button " +
                     "and drag it if you want it somewhere else. The button leaves when the keyboard does.",
                 color = ink,
+            )
+            ButtonSizeCard(
+                sizeDp = buttonSizeDp,
+                ink = ink,
+                onSize = { persistSize(it) },
             )
             Button(onClick = {
                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -245,6 +288,77 @@ fun SetupScreen() {
             // Room to scroll the last field up, clear of the keyboard and the
             // mic that sits on the keyboard's top corner.
             Spacer(Modifier.height(160.dp))
+        }
+    }
+}
+
+private val OverlayIdleBlue = Color(0xFF1565C0)
+private val SizeSteps =
+    ((SettingsStore.MAX_BUTTON_DP - SettingsStore.MIN_BUTTON_DP) / SettingsStore.BUTTON_DP_STEP) - 1
+
+@Composable
+private fun ButtonSizeCard(sizeDp: Int, ink: Color, onSize: (Int) -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Button size", style = MaterialTheme.typography.titleMedium, color = ink)
+                Text(
+                    "$sizeDp dp",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(96.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(sizeDp.dp)
+                        .background(OverlayIdleBlue, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_mic),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size((sizeDp * 0.5f).dp),
+                    )
+                }
+            }
+            Slider(
+                value = sizeDp.toFloat(),
+                onValueChange = { onSize(it.roundToInt()) },
+                valueRange = SettingsStore.MIN_BUTTON_DP.toFloat()..SettingsStore.MAX_BUTTON_DP.toFloat(),
+                steps = SizeSteps,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = "Mic button size" },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("${SettingsStore.MIN_BUTTON_DP}", style = MaterialTheme.typography.bodySmall, color = ink)
+                Text("${SettingsStore.MAX_BUTTON_DP}", style = MaterialTheme.typography.bodySmall, color = ink)
+            }
+            Text(
+                "Applies as you drag. Same size as the overlay on the keyboard.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

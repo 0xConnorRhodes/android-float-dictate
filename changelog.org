@@ -2,6 +2,14 @@
 
 User-facing changes to the keyboard_dictate Android app. Newest first.
 
+* Button size is adjustable
+<2026-11-10 Tue>
+
+A slider on the setup screen sets the floating mic from 40 to 96 dp
+(default stays 56). The overlay updates as you drag, a dragged spot keeps
+its center when the size changes, and the setting is remembered with the
+other values on this phone.
+
 * Dictations can run ten minutes
 <2026-11-10 Tue>
 

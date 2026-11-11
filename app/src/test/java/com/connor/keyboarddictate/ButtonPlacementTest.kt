@@ -95,4 +95,38 @@ class ButtonPlacementTest {
         assertTrue(spot.x + 154 + 28 <= 1080)
         assertTrue(spot.y >= 66 + 28)
     }
+
+    @Test
+    fun keepCenterHoldsTheVisualMiddle() {
+        val kept = ButtonPlacement.keepCenter(
+            oldX = 100,
+            oldY = 200,
+            oldSize = 154,
+            newSize = 252,
+            screenWidth = 1080,
+            screenHeight = 2340,
+            statusTop = 66,
+            margin = 28,
+        )
+        assertEquals(100 + 154 / 2, kept.x + 252 / 2)
+        assertEquals(200 + 154 / 2, kept.y + 252 / 2)
+        assertTrue(kept.usedSaved)
+    }
+
+    @Test
+    fun keepCenterClampsAGrownButtonOnTheRightEdge() {
+        val kept = ButtonPlacement.keepCenter(
+            oldX = 900,
+            oldY = 200,
+            oldSize = 154,
+            newSize = 252,
+            screenWidth = 1080,
+            screenHeight = 2340,
+            statusTop = 66,
+            margin = 28,
+        )
+        assertTrue(kept.x + 252 + 28 <= 1080)
+        assertTrue(kept.x >= 28)
+        assertTrue(kept.y >= 66 + 28)
+    }
 }
