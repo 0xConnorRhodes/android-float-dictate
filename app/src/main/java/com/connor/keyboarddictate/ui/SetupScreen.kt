@@ -8,13 +8,22 @@ import android.provider.Settings
 import android.widget.EditText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -22,17 +31,28 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -45,7 +65,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.connor.keyboarddictate.SettingsStore
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SetupScreen() {
     val context = LocalContext.current
@@ -58,6 +80,18 @@ fun SetupScreen() {
     var field by remember { mutableStateOf<EditText?>(null) }
     var resumeTick by remember { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val ink = MaterialTheme.colorScheme.onBackground
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = onSurface,
+        unfocusedTextColor = onSurface,
+        disabledTextColor = onSurface.copy(alpha = 0.6f),
+        focusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        cursorColor = MaterialTheme.colorScheme.primary,
+        focusedBorderColor = MaterialTheme.colorScheme.primary,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+    )
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -86,114 +120,207 @@ fun SetupScreen() {
         store.save(SettingsStore.Settings(key, nextModel, nextEndpoint))
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    // safeDrawing keeps the title below the status bar. Union with the IME
+    // inset shrinks the scroll viewport to the space above the keyboard, so
+    // the focused field can scroll into view instead of sitting behind it.
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = ink,
     ) {
-        Text("Keyboard Dictate", style = MaterialTheme.typography.headlineMedium)
-        Text(if (a11yOn) "Accessibility service is on" else "Accessibility service is off")
-        Text(if (micGranted) "Microphone allowed" else "Microphone not allowed")
-        Text("Try it", style = MaterialTheme.typography.titleMedium)
-        AndroidView(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(96.dp),
-            factory = { ctx ->
-                EditText(ctx).apply {
-                    hint = "Text field"
-                    textSize = 18f
-                    setPadding(24, 24, 24, 24)
-                    field = this
-                }
-            },
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = {
-                val edit = field ?: return@Button
-                val activity = context as? Activity ?: return@Button
-                edit.requestFocus()
-                edit.post {
-                    WindowCompat.getInsetsController(activity.window, edit)
-                        .show(WindowInsetsCompat.Type.ime())
-                }
-            }) { Text("Show keyboard") }
-            OutlinedButton(onClick = {
-                val edit = field ?: return@OutlinedButton
-                val activity = context as? Activity ?: return@OutlinedButton
-                WindowCompat.getInsetsController(activity.window, edit)
-                    .hide(WindowInsetsCompat.Type.ime())
-                edit.clearFocus()
-            }) { Text("Hide keyboard") }
-        }
         Column(
             modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-        Text(
-            "A mic button appears above the keyboard. Tap it, speak, and tap again. " +
-                "The words go into the field you were typing in. The button leaves when the keyboard does.",
-        )
-        Button(onClick = {
-            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }) { Text("Open accessibility settings") }
-        OutlinedButton(onClick = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }) {
-            Text("Allow microphone")
-        }
-        OutlinedButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
-            Text("Allow notifications")
-        }
-        Text(
-            "If the service is missing from the accessibility list, open App info, " +
-                "the menu, and Allow restricted settings, then come back.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-
-        OutlinedTextField(
-            value = apiKey,
-            onValueChange = {
-                apiKey = it
-                persist(key = it)
-            },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Groq API key") },
-            singleLine = true,
-            visualTransformation = if (revealKey) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            trailingIcon = {
-                TextButton(onClick = { revealKey = !revealKey }) {
-                    Text(if (revealKey) "Hide" else "Show")
-                }
-            },
-        )
-        OutlinedTextField(
-            value = model,
-            onValueChange = {
-                model = it
-                persist(nextModel = it)
-            },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Model") },
-            singleLine = true,
-        )
-        OutlinedTextField(
-            value = endpoint,
-            onValueChange = {
-                endpoint = it
-                persist(nextEndpoint = it)
-            },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Endpoint") },
-            singleLine = true,
-        )
-        Text(
-            "Saved on this phone. Updating the app keeps them. Uninstalling removes them.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-
+            Text("Keyboard Dictate", style = MaterialTheme.typography.headlineMedium, color = ink)
+            Text(
+                if (a11yOn) "Accessibility service is on" else "Accessibility service is off",
+                color = ink,
+            )
+            Text(if (micGranted) "Microphone allowed" else "Microphone not allowed", color = ink)
+            Text("Try it", style = MaterialTheme.typography.titleMedium, color = ink)
+            TryField(
+                onSurface = onSurface,
+                onField = { field = it },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = {
+                    val edit = field ?: return@Button
+                    val activity = context as? Activity ?: return@Button
+                    edit.requestFocus()
+                    edit.post {
+                        WindowCompat.getInsetsController(activity.window, edit)
+                            .show(WindowInsetsCompat.Type.ime())
+                    }
+                }) { Text("Show keyboard") }
+                OutlinedButton(onClick = {
+                    val edit = field ?: return@OutlinedButton
+                    val activity = context as? Activity ?: return@OutlinedButton
+                    WindowCompat.getInsetsController(activity.window, edit)
+                        .hide(WindowInsetsCompat.Type.ime())
+                    edit.clearFocus()
+                }) { Text("Hide keyboard") }
+            }
+            Text(
+                "A mic button appears above the keyboard. Tap it, speak, and tap again. " +
+                    "The words go into the field you were typing in. Long-press the button " +
+                    "and drag it if you want it somewhere else. The button leaves when the keyboard does.",
+                color = ink,
+            )
+            Button(onClick = {
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }) { Text("Open accessibility settings") }
+            OutlinedButton(onClick = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }) {
+                Text("Allow microphone")
+            }
+            OutlinedButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
+                Text("Allow notifications")
+            }
+            Text(
+                "If the service is missing from the accessibility list, open App info, " +
+                    "the menu, and Allow restricted settings, then come back.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ink,
+            )
+            OutlinedTextField(
+                value = apiKey,
+                onValueChange = {
+                    apiKey = it
+                    persist(key = it)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imeAware(),
+                label = { Text("Groq API key") },
+                singleLine = true,
+                visualTransformation = if (revealKey) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                colors = fieldColors,
+                trailingIcon = {
+                    TextButton(onClick = { revealKey = !revealKey }) {
+                        Text(if (revealKey) "Hide" else "Show")
+                    }
+                },
+            )
+            OutlinedTextField(
+                value = model,
+                onValueChange = {
+                    model = it
+                    persist(nextModel = it)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imeAware(),
+                label = { Text("Model") },
+                singleLine = true,
+                colors = fieldColors,
+            )
+            OutlinedTextField(
+                value = endpoint,
+                onValueChange = {
+                    endpoint = it
+                    persist(nextEndpoint = it)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imeAware(),
+                label = { Text("Endpoint") },
+                singleLine = true,
+                colors = fieldColors,
+            )
+            Text(
+                "Saved on this phone. Updating the app keeps them. Uninstalling removes them. " +
+                    "A dragged mic stays where you left it, too.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ink,
+            )
+            // Room to scroll the last field up, clear of the keyboard and the
+            // mic that sits on the keyboard's top corner.
+            Spacer(Modifier.height(160.dp))
         }
     }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TryField(onSurface: Color, onField: (EditText) -> Unit) {
+    val requester = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    var focused by remember { mutableStateOf(false) }
+    var heightPx by remember { mutableFloatStateOf(0f) }
+    val extraPx = with(LocalDensity.current) { FieldClearance.toPx() }
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    val hintColor = onSurface.copy(alpha = 0.6f)
+    LaunchedEffect(imeBottom, focused, heightPx) {
+        if (focused && imeBottom > 0) requester.bringAboveKeyboard(heightPx, extraPx)
+    }
+    AndroidView(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(96.dp)
+            .bringIntoViewRequester(requester)
+            .onGloballyPositioned { heightPx = it.size.height.toFloat() },
+        factory = { ctx ->
+            EditText(ctx).apply {
+                hint = "Text field"
+                textSize = 18f
+                setPadding(24, 24, 24, 24)
+                setOnFocusChangeListener { _, hasFocus ->
+                    focused = hasFocus
+                    if (hasFocus) scope.launch { requester.bringAboveKeyboard(heightPx, extraPx) }
+                }
+                onField(this)
+            }
+        },
+        update = { edit ->
+            edit.setTextColor(onSurface.toArgb())
+            edit.setHintTextColor(hintColor.toArgb())
+        },
+    )
+}
+
+/** Space kept between a focused field and the keyboard, clear of the mic. */
+private val FieldClearance = 96.dp
+
+/**
+ * Ask the scroll parent to show this node plus [extraPx] below it, so the
+ * cursor and the bottom edge sit above the keyboard instead of on it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private suspend fun BringIntoViewRequester.bringAboveKeyboard(heightPx: Float, extraPx: Float) {
+    if (heightPx <= 0f) {
+        bringIntoView()
+    } else {
+        bringIntoView(Rect(0f, 0f, 1f, heightPx + extraPx))
+    }
+}
+
+/** Scroll this field above the keyboard when it is focused or the IME inset changes. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.imeAware(): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    var focused by remember { mutableStateOf(false) }
+    var heightPx by remember { mutableFloatStateOf(0f) }
+    val extraPx = with(LocalDensity.current) { FieldClearance.toPx() }
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(imeBottom, focused, heightPx) {
+        if (focused && imeBottom > 0) requester.bringAboveKeyboard(heightPx, extraPx)
+    }
+    return this
+        .onGloballyPositioned { heightPx = it.size.height.toFloat() }
+        .bringIntoViewRequester(requester)
+        .onFocusChanged {
+            focused = it.isFocused
+            if (it.isFocused) scope.launch { requester.bringAboveKeyboard(heightPx, extraPx) }
+        }
 }

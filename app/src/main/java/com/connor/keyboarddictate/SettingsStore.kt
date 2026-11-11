@@ -24,6 +24,23 @@ class SettingsStore(context: Context) {
             .apply()
     }
 
+    /** Top-left of the mic as fractions of the screen it was dragged on. */
+    fun buttonAnchor(): Pair<Float, Float>? {
+        if (!prefs.contains(KEY_BTN_X) || !prefs.contains(KEY_BTN_Y)) return null
+        val x = prefs.getFloat(KEY_BTN_X, Float.NaN)
+        val y = prefs.getFloat(KEY_BTN_Y, Float.NaN)
+        if (!x.isFinite() || !y.isFinite()) return null
+        return x to y
+    }
+
+    fun saveButtonAnchor(x: Int, y: Int, screenWidth: Int, screenHeight: Int) {
+        if (screenWidth <= 0 || screenHeight <= 0) return
+        prefs.edit()
+            .putFloat(KEY_BTN_X, x.toFloat() / screenWidth)
+            .putFloat(KEY_BTN_Y, y.toFloat() / screenHeight)
+            .commit()
+    }
+
     data class Settings(val apiKey: String, val model: String, val endpoint: String)
 
     companion object {
@@ -31,6 +48,8 @@ class SettingsStore(context: Context) {
         const val KEY_API = "api_key"
         const val KEY_MODEL = "model"
         const val KEY_ENDPOINT = "endpoint"
+        private const val KEY_BTN_X = "button_x_frac"
+        private const val KEY_BTN_Y = "button_y_frac"
         const val DEFAULT_MODEL = "whisper-large-v3-turbo"
         const val DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions"
     }

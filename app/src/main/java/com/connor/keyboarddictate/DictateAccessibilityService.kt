@@ -16,7 +16,10 @@ import android.os.PersistableBundle
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -60,6 +63,19 @@ class DictateAccessibilityService : AccessibilityService() {
     private var lastImeBounds: Rect? = null
     private var lastImeLog: String? = null
     private var lastButtonLog: String? = null
+    private var dragging = false
+    private var movedPastSlop = false
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var originX = 0
+    private var originY = 0
+    private var currentX = 0
+    private var currentY = 0
+    private val longPress = Runnable {
+        dragging = true
+        button?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        Log.i(TAG, "button drag started")
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -166,16 +182,37 @@ class DictateAccessibilityService : AccessibilityService() {
         val view = ensureButton()
         val size = dp(BUTTON_DP)
         val margin = dp(10)
-        val screen = overlayWindowManager().currentWindowMetrics.bounds
-        val status = overlayWindowManager().currentWindowMetrics.windowInsets
+        val metrics = overlayWindowManager().currentWindowMetrics
+        val screen = metrics.bounds
+        val status = metrics.windowInsets
             .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())
             .top
-        var x = bounds.right - size - margin
-        var y = bounds.top - size - margin
-        if (y < status + margin) y = bounds.top + margin
-        x = x.coerceIn(margin, (screen.width() - size - margin).coerceAtLeast(margin))
-        y = y.coerceIn(status + margin, (screen.height() - size - margin).coerceAtLeast(status + margin))
-        val lp = layoutParams(size, x, y)
+        if (!dragging) {
+            var x = bounds.right - size - margin
+            var y = bounds.top - size - margin
+            if (y < status + margin) y = bounds.top + margin
+            val saved = SettingsStore(this).buttonAnchor()
+            val spot = ButtonPlacement.resolve(
+                savedXFraction = saved?.first,
+                savedYFraction = saved?.second,
+                screenWidth = screen.width(),
+                screenHeight = screen.height(),
+                statusTop = status,
+                size = size,
+                margin = margin,
+                defaultX = x,
+                defaultY = y,
+            )
+            currentX = spot.x
+            currentY = spot.y
+            applyLayout(view, size, if (spot.usedSaved) "saved" else "default")
+        } else {
+            applyLayout(view, size, "drag")
+        }
+    }
+
+    private fun applyLayout(view: View, size: Int, source: String) {
+        val lp = layoutParams(size, currentX, currentY)
         val wm = overlayWindowManager()
         if (!buttonAdded) {
             wm.addView(view, lp)
@@ -183,7 +220,8 @@ class DictateAccessibilityService : AccessibilityService() {
         } else {
             wm.updateViewLayout(view, lp)
         }
-        val line = "button shown x=$x y=$y size=$size phase=$phase"
+        if (source == "drag") return
+        val line = "button shown x=$currentX y=$currentY size=$size source=$source phase=$phase"
         if (line != lastButtonLog) {
             lastButtonLog = line
             Log.i(TAG, line)
@@ -215,11 +253,15 @@ class DictateAccessibilityService : AccessibilityService() {
             val pad = dp(14)
             setPadding(pad, pad, pad, pad)
             isClickable = true
+            isLongClickable = true
             isFocusable = false
             isFocusableInTouchMode = false
             isSoundEffectsEnabled = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            // TalkBack activates the click listener. A finger tap also calls
+            // onMicTapped, but only when the gesture was not a long-press drag.
             setOnClickListener { onMicTapped() }
+            setOnTouchListener { _, event -> onButtonTouch(event) }
         }
         button = created
         paintButton()
@@ -259,8 +301,80 @@ class DictateAccessibilityService : AccessibilityService() {
         hideRunnable = null
     }
 
+    private fun onButtonTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                handler.removeCallbacks(longPress)
+                dragging = false
+                movedPastSlop = false
+                downRawX = event.rawX
+                downRawY = event.rawY
+                originX = currentX
+                originY = currentY
+                handler.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.rawX - downRawX
+                val dy = event.rawY - downRawY
+                if (!dragging) {
+                    val slop = ViewConfiguration.get(this).scaledTouchSlop
+                    if (dx * dx + dy * dy > slop * slop) {
+                        handler.removeCallbacks(longPress)
+                        movedPastSlop = true
+                    }
+                } else {
+                    moveDraggedButton(dx, dy)
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                handler.removeCallbacks(longPress)
+                if (dragging) {
+                    moveDraggedButton(event.rawX - downRawX, event.rawY - downRawY)
+                    persistDraggedSpot()
+                    dragging = false
+                } else if (!movedPastSlop) {
+                    button?.performClick()
+                }
+                movedPastSlop = false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(longPress)
+                if (dragging) persistDraggedSpot()
+                dragging = false
+                movedPastSlop = false
+            }
+        }
+        return true
+    }
+
+    private fun moveDraggedButton(dx: Float, dy: Float) {
+        val view = button ?: return
+        val size = dp(BUTTON_DP)
+        val margin = dp(10)
+        val metrics = overlayWindowManager().currentWindowMetrics
+        val screen = metrics.bounds
+        val status = metrics.windowInsets
+            .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())
+            .top
+        currentX = ButtonPlacement.clamp(originX + dx.toInt(), screen.width(), size, margin)
+        currentY = ButtonPlacement.clamp(originY + dy.toInt(), screen.height(), size, status + margin)
+        applyLayout(view, size, "drag")
+    }
+
+    private fun persistDraggedSpot() {
+        val screen = overlayWindowManager().currentWindowMetrics.bounds
+        SettingsStore(this).saveButtonAnchor(currentX, currentY, screen.width(), screen.height())
+        lastButtonLog = null
+        Log.i(TAG, "button drag saved x=$currentX y=$currentY")
+    }
+
     private fun hideNow() {
         cancelHide()
+        handler.removeCallbacks(longPress)
+        if (dragging) {
+            persistDraggedSpot()
+            dragging = false
+        }
         val view = button
         if (buttonAdded && view != null) {
             runCatching { overlayWindowManager().removeView(view) }

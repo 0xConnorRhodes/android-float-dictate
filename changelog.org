@@ -2,6 +2,14 @@
 
 User-facing changes to the keyboard_dictate Android app. Newest first.
 
+* Readable in the dark, and the mic can be dragged
+<2026-11-10 Tue>
+
+Text on the setup screen uses the theme colors, so it stays readable in
+dark mode, and the title sits below the status bar. Focusing a field
+scrolls it above the keyboard. Long-press the mic and drag it; that spot
+is remembered the next time the keyboard shows, including after a restart.
+
 * First release: keyboard-only dictation button
 <2026-11-10 Tue>
 

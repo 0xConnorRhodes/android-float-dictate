@@ -23,6 +23,9 @@ fun KeyboardDictateTheme(
             onBackground = Color(0xFFE6EEF6),
             surface = Color(0xFF16202A),
             onSurface = Color(0xFFE6EEF6),
+            surfaceVariant = Color(0xFF243240),
+            onSurfaceVariant = Color(0xFFC5D4E0),
+            outline = Color(0xFF8AA0B4),
         )
     } else {
         lightColorScheme(
@@ -32,6 +35,9 @@ fun KeyboardDictateTheme(
             onBackground = Color(0xFF14202B),
             surface = Color.White,
             onSurface = Color(0xFF14202B),
+            surfaceVariant = Color(0xFFE4EAF0),
+            onSurfaceVariant = Color(0xFF3E5160),
+            outline = Color(0xFF6B8194),
         )
     }
     MaterialTheme(colorScheme = scheme, content = content)
