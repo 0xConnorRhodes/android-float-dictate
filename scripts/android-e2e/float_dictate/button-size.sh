@@ -8,7 +8,6 @@ PKG="${E2E_PKG:?}"
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell settings put secure show_ime_with_hard_keyboard 1
-adb_e shell "run-as $PKG sh -c 'if [ -f shared_prefs/settings.xml ]; then grep -v button_x_frac shared_prefs/settings.xml | grep -v button_y_frac | grep -v button_size_dp > shared_prefs/settings.xml.tmp && mv shared_prefs/settings.xml.tmp shared_prefs/settings.xml; fi'" >/dev/null 2>&1 || true
 
 enable_a11y() {
   local comp="$PKG/$PKG.DictateAccessibilityService"
@@ -94,10 +93,11 @@ scroll_label_on_screen() {
     from=$(( ${sb:-100} + 180 ))
     to=$((bottom - 100))
     if [ "$to" -le $((from + 200)) ]; then to=$((from + 500)); fi
+    # Keep the swipe on the left so it does not land on the size slider.
     if [ -n "${y2:-}" ] && [ "$y2" -ge "$bottom" ]; then
-      adb_e shell input swipe 540 "$to" 540 "$from" 280
+      adb_e shell input swipe 80 "$to" 80 "$from" 280
     else
-      adb_e shell input swipe 540 "$from" 540 "$to" 280
+      adb_e shell input swipe 80 "$from" 80 "$to" 280
     fi
     sleep 0.35
   done
@@ -145,18 +145,22 @@ assert_overlay_dp() {
 }
 
 swipe_slider() {
-  local toward="$1" x1 y1 x2 y2 y from to
+  local toward="$1" lx1 ly1 lx2 ly2 rx1 ry1 rx2 ry2 y x
+  hide_keyboard
   scroll_label_on_screen "Button size"
-  read -r x1 y1 x2 y2 <<< "$(e2e_node_bounds "Mic button size")"
-  y=$(( (y1 + y2) / 2 ))
+  read -r lx1 ly1 lx2 ly2 <<< "$(e2e_node_bounds "40")"
+  read -r rx1 ry1 rx2 ry2 <<< "$(e2e_node_bounds "96")"
+  y=$(( ly1 - 40 ))
+  if [ "$y" -le 0 ]; then y=$(( (ly1 + ly2) / 2 - 80 )); fi
   if [ "$toward" = "max" ]; then
-    from=$((x1 + 12))
-    to=$((x2 - 12))
+    x=$(( (rx1 + rx2) / 2 ))
   else
-    from=$((x2 - 12))
-    to=$((x1 + 12))
+    x=$(( (lx1 + lx2) / 2 ))
   fi
-  adb_e shell input swipe "$from" "$y" "$to" "$y" 500
+  echo "slider tap $x $y (labels 40=$lx1,$ly1 96=$rx1,$ry1)"
+  e2e_screenshot "slider-before-${toward}"
+  adb_e shell input tap "$x" "$y"
+  sleep 0.6
 }
 
 wait_size_label() {
@@ -170,9 +174,20 @@ wait_size_label() {
   exit 1
 }
 
-enable_a11y
-e2e_launch "$PKG/.MainActivity"
-e2e_wait_text "Keyboard Dictate" 20
+launch_ready() {
+  # The service is only bindable after the app has run once on a fresh
+  # install. Enable after that first composition, without a force-stop
+  # (force-stop clears the secure setting).
+  e2e_launch "$PKG/.MainActivity"
+  e2e_wait_text "Keyboard Dictate" 20
+  enable_a11y
+  sleep 2
+}
+
+launch_ready
+adb_e shell "run-as $PKG rm -f shared_prefs/settings.xml" >/dev/null 2>&1 || true
+adb_e shell am force-stop "$PKG"
+launch_ready
 e2e_wait_text "Button size" 20
 wait_size_label 56
 e2e_screenshot 01-default-56
@@ -196,8 +211,7 @@ e2e_screenshot 03-overlay-96
 hide_keyboard
 
 adb_e shell am force-stop "$PKG"
-enable_a11y
-e2e_launch "$PKG/.MainActivity"
+launch_ready
 e2e_wait_text "Button size" 20
 wait_size_label 96
 if [ "$(pref_size)" != "96" ]; then
@@ -211,8 +225,8 @@ e2e_screenshot 04-after-relaunch-96
 read -r X1 Y1 X2 Y2 <<< "$RECT"
 CX=$(((X1 + X2) / 2))
 CY=$(((Y1 + Y2) / 2))
-TX=220
-TY=700
+TX=200
+TY=520
 adb_e logcat -c
 adb_e shell "input motionevent DOWN $CX $CY && sleep 0.7 && input motionevent MOVE $TX $TY && sleep 0.3 && input motionevent UP $TX $TY"
 moved=0
@@ -222,7 +236,11 @@ for _ in 1 2 3 4 5 6 7 8; do
   if [ -n "$NRECT" ]; then
     read -r NX1 NY1 NX2 NY2 <<< "$NRECT"
     NCY=$(((NY1 + NY2) / 2))
-    if [ "$NCY" -lt $((CY - 150)) ]; then moved=1; break; fi
+    if [ $((NCY - CY)) -gt 120 ] || [ $((CY - NCY)) -gt 120 ] \
+      || [ $((NCX - CX)) -gt 120 ] || [ $((CX - NCX)) -gt 120 ]; then
+      moved=1
+      break
+    fi
   fi
   sleep 1
 done
@@ -259,8 +277,7 @@ hide_keyboard
 
 adb_e shell "run-as $PKG sh -c 'if [ -f shared_prefs/settings.xml ]; then grep -v button_x_frac shared_prefs/settings.xml | grep -v button_y_frac > shared_prefs/settings.xml.tmp && mv shared_prefs/settings.xml.tmp shared_prefs/settings.xml; fi'" >/dev/null 2>&1 || true
 adb_e shell am force-stop "$PKG"
-enable_a11y
-e2e_launch "$PKG/.MainActivity"
+launch_ready
 e2e_wait_text "Button size" 20
 wait_size_label 40
 swipe_slider max

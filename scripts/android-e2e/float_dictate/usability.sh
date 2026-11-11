@@ -82,10 +82,11 @@ scroll_label_on_screen() {
     from=$(( ${sb:-100} + 180 ))
     to=$((bottom - 100))
     if [ "$to" -le $((from + 200)) ]; then to=$((from + 500)); fi
+    # Keep the swipe on the left so it does not land on the size slider.
     if [ -n "${y2:-}" ] && [ "$y2" -ge "$bottom" ]; then
-      adb_e shell input swipe 540 "$to" 540 "$from" 280
+      adb_e shell input swipe 80 "$to" 80 "$from" 280
     else
-      adb_e shell input swipe 540 "$from" 540 "$to" 280
+      adb_e shell input swipe 80 "$from" 80 "$to" 280
     fi
     sleep 0.35
   done
@@ -188,6 +189,12 @@ assert_title_below_status
 
 # --- API key field scrolls above the keyboard ---
 enable_a11y
+# The size card lengthened the page; fling from the left so the slider
+# does not eat the gesture, then settle the label in view.
+for _ in 1 2 3 4 5 6; do
+  adb_e shell input swipe 80 1900 80 400 280
+  sleep 0.25
+done
 scroll_label_on_screen "Groq API key"
 e2e_tap_text "Groq API key"
 shown=0
