@@ -86,10 +86,14 @@ scroll_label_on_screen() {
     from=$(( ${sb:-100} + 180 ))
     to=$((bottom - 100))
     if [ "$to" -le $((from + 200)) ]; then to=$((from + 500)); fi
-    if [ -n "${y2:-}" ] && [ "$y2" -ge "$bottom" ]; then
-      adb_e shell input swipe 80 "$to" 80 "$from" 280
-    else
+    # Every label this scenario hunts lives below the fold. A label whose
+    # bounds are above the visible area needs a downward swipe; anything
+    # else (below the fold, or not in the dump at all until scrolled near)
+    # needs the content pushed up.
+    if [ -n "${y2:-}" ] && [ "$y2" -le "${sb:-0}" ]; then
       adb_e shell input swipe 80 "$from" 80 "$to" 280
+    else
+      adb_e shell input swipe 80 "$to" 80 "$from" 280
     fi
     sleep 0.35
   done
