@@ -169,18 +169,23 @@ e2e_tap_text "Icon color #000000"
 sleep 0.5
 assert_pref button_fg_color "$(argb_int 000000)" "black icon preset"
 
-# Transparency: drag the slider to its minimum. Taps on the track proved
-# unreliable in this rig (they landed without registering), while drags
-# are how button-size.sh drives its slider. The slider's semantics node
-# ("Button transparency") spans the track, so drag from its right end to
-# 2px inside its left edge at mid-height.
+# Transparency: set the slider to its minimum. Single gestures at the
+# track ends intermittently landed without registering in this rig, so
+# settle after scrolling, re-read the slider's bounds fresh each try
+# (they shift while the scroll settles), and alternate a tap near the
+# left end with a drag from mid-track, verifying the pref after each.
 scroll_label_on_screen "Transparency"
-read -r SX1 SY1 SX2 SY2 <<< "$(e2e_node_bounds "Button transparency")"
-TY=$(( (SY1 + SY2) / 2 ))
-for _try in 1 2 3; do
-  echo "opacity slider drag to min (slider bounds $SX1,$SY1 $SX2,$SY2)"
-  adb_e shell input swipe $(( SX2 - 20 )) "$TY" $(( SX1 + 2 )) "$TY" 350
-  sleep 0.6
+sleep 1
+for _try in 1 2 3 4 5; do
+  read -r SX1 SY1 SX2 SY2 <<< "$(e2e_node_bounds "Button transparency")"
+  TY=$(( (SY1 + SY2) / 2 ))
+  echo "opacity try $_try: slider bounds $SX1,$SY1 $SX2,$SY2"
+  if [ $(( _try % 2 )) -eq 1 ]; then
+    adb_e shell input tap $(( SX1 + 30 )) "$TY"
+  else
+    adb_e shell input swipe $(( (SX1 + SX2) / 2 )) "$TY" $(( SX1 + 30 )) "$TY" 450
+  fi
+  sleep 1
   if [ "$(pref_int button_opacity)" = "20" ]; then break; fi
 done
 e2e_wait_text "20%" 10
