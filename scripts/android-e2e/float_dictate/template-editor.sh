@@ -145,7 +145,9 @@ couch_cleanup
 
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Keyboard Dictate" 30
-sleep 2
+# The template editor lives on the Proofreading tab.
+e2e_tap_text "Proofreading"
+sleep 1
 
 # Create.
 e2e_scroll_to_text "New template"

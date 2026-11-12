@@ -113,7 +113,9 @@ adb_e shell rm -f /data/local/tmp/kd-settings.xml
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Keyboard Dictate" 30
 enable_a11y
-sleep 2
+# The template picker lives on the Proofreading tab.
+e2e_tap_text "Proofreading"
+sleep 1
 
 # Activate Basic from the factory-seeded template list.
 e2e_scroll_to_text "Template Basic"

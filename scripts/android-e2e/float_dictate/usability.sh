@@ -189,9 +189,12 @@ assert_title_below_status
 
 # --- API key field scrolls above the keyboard ---
 enable_a11y
-# The size card lengthened the page. Fixed start points get claimed by the
-# appearance card's sliders once the page is scrolled (a drag starting on a
-# slider scrolls nothing), so use the cycling lib.sh primitive.
+# The API key field lives on the Dictation tab.
+e2e_tap_text "Dictation"
+sleep 1
+# Its page handles the IME inset itself, so the focused field scrolls clear
+# of the keyboard without any scrolling here. Keep the scroll hunt as a
+# safety net for small screens.
 e2e_scroll_to_text "Groq API key"
 e2e_tap_text "Groq API key"
 shown=0
@@ -215,6 +218,9 @@ if [ "$FY2" -ge $((ITOP - 80)) ] || [ "$FY1" -lt "$(status_bottom)" ]; then
   exit 1
 fi
 
+# The Show/Hide keyboard controls live on the Setup tab.
+e2e_tap_text "Setup"
+sleep 1
 scroll_label_on_screen "Hide keyboard"
 e2e_tap_text "Hide keyboard"
 for _ in 1 2 3 4 5 6 7 8 9 10; do

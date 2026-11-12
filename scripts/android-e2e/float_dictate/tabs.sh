@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Tabs: the settings screen is a fixed header plus a four-tab pager. Asserts
+# each tab's sections, that a swipe moves the pager, and that tapping a tab
+# label jumps to it. Swiping pages also proves offscreen pages leave the
+# dump (only the visible page's fields are on screen).
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+PKG="${E2E_PKG:?}"
+
+adb_e shell wm size reset >/dev/null 2>&1 || true
+adb_e shell wm density reset >/dev/null 2>&1 || true
+
+adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
+e2e_launch "$PKG/.MainActivity"
+e2e_wait_text "Keyboard Dictate" 30
+sleep 2
+
+# Default tab: Setup. Header + page content.
+e2e_assert_text "Accessibility service"
+e2e_assert_text "Microphone allowed"
+e2e_assert_text "Try it"
+e2e_assert_text "Show keyboard"
+e2e_assert_text "Open accessibility settings"
+e2e_screenshot 01-setup-tab
+
+# Tab tap: Dictation.
+e2e_tap_text "Dictation"
+e2e_wait_text "Groq API key" 10
+e2e_assert_text "Model"
+e2e_assert_text "Endpoint"
+# Offscreen pager pages are not composed: Setup-only content must be gone.
+if e2e_text_on_screen "Open accessibility settings"; then
+  echo "Setup content still visible after switching to Dictation" >&2
+  exit 1
+fi
+e2e_screenshot 02-dictation-tab
+
+# Swipe left twice: Dictation -> Proofreading -> Button.
+adb_e shell input swipe 900 1200 150 1200 250
+e2e_wait_text "New template" 10
+e2e_assert_text "Proofread model"
+e2e_assert_text "Proofread endpoint"
+if e2e_text_on_screen "Groq API key"; then
+  echo "Dictation content still visible after swiping to Proofreading" >&2
+  exit 1
+fi
+e2e_screenshot 03-proofreading-tab
+
+adb_e shell input swipe 900 1200 150 1200 250
+e2e_wait_text "Button appearance" 10
+e2e_assert_text "Button size"
+e2e_assert_text "Transparency"
+e2e_screenshot 04-button-tab
+
+# Swipe right: back to Proofreading.
+adb_e shell input swipe 150 1200 900 1200 250
+e2e_wait_text "New template" 10
+
+# Tab label jump: straight back to Setup.
+e2e_tap_text "Setup"
+e2e_wait_text "Try it" 10
+e2e_assert_text "Show keyboard"
+if e2e_text_on_screen "Groq API key"; then
+  echo "Dictation content visible after jumping back to Setup" >&2
+  exit 1
+fi
+e2e_screenshot 05-back-to-setup
+
+echo "tabs scenario passed"

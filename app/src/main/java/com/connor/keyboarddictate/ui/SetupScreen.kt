@@ -26,8 +26,11 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -45,6 +48,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -108,6 +113,13 @@ fun SetupScreen() {
     var revealKey by remember { mutableStateOf(false) }
     var field by remember { mutableStateOf<EditText?>(null) }
     var resumeTick by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(pageCount = { 4 })
+    val pagerScope = rememberCoroutineScope()
+    var proofreadModel by remember { mutableStateOf(store.proofreadModel()) }
+    var proofreadEndpoint by remember { mutableStateOf(store.proofreadEndpoint()) }
+    var editing by remember { mutableStateOf<Template?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    var pickerFor by remember { mutableStateOf<String?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val ink = MaterialTheme.colorScheme.onBackground
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -192,236 +204,498 @@ fun SetupScreen() {
         store.saveButtonOpacityPercent(snapped)
     }
 
-    // safeDrawing keeps the title below the status bar. Union with the IME
-    // inset shrinks the scroll viewport to the space above the keyboard, so
-    // the focused field can scroll into view instead of sitting behind it.
+    // The header consumes the status-bar inset declaratively (recomputed on
+    // every layout: fold/unfold, rotation). IME padding lives on each pager
+    // page, so the keyboard only reshapes the visible tab, never the header.
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
         contentColor = ink,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Keyboard Dictate", style = MaterialTheme.typography.headlineMedium, color = ink)
-            Text(
-                if (a11yOn) "Accessibility service is on" else "Accessibility service is off",
-                color = ink,
-            )
-            Text(if (micGranted) "Microphone allowed" else "Microphone not allowed", color = ink)
-            Text("Try it", style = MaterialTheme.typography.titleMedium, color = ink)
-            TryField(
-                onSurface = onSurface,
-                onField = { field = it },
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = {
-                    val edit = field ?: return@Button
-                    val activity = context as? Activity ?: return@Button
-                    edit.requestFocus()
-                    edit.post {
-                        WindowCompat.getInsetsController(activity.window, edit)
-                            .show(WindowInsetsCompat.Type.ime())
-                    }
-                }) { Text("Show keyboard") }
-                OutlinedButton(onClick = {
-                    val edit = field ?: return@OutlinedButton
-                    val activity = context as? Activity ?: return@OutlinedButton
-                    WindowCompat.getInsetsController(activity.window, edit)
-                        .hide(WindowInsetsCompat.Type.ime())
-                    edit.clearFocus()
-                }) { Text("Hide keyboard") }
+        Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Keyboard Dictate", style = MaterialTheme.typography.headlineMedium, color = ink)
+                Text(
+                    if (a11yOn) "Accessibility service is on" else "Accessibility service is off",
+                    color = ink,
+                )
+                Text(if (micGranted) "Microphone allowed" else "Microphone not allowed", color = ink)
             }
-            Text(
-                "A mic button appears above the keyboard. Tap it, speak, and tap again. " +
-                    "The words go into the field you were typing in. Long-press the button " +
-                    "and drag it if you want it somewhere else. The button leaves when the keyboard does.",
-                color = ink,
-            )
-            ButtonAppearanceCard(
-                sizeDp = buttonSizeDp,
-                bgArgb = buttonBg,
-                fgArgb = buttonFg,
-                opacityPercent = buttonOpacity,
-                ink = ink,
-                onSize = { persistSize(it) },
-                onBg = { persistBg(it) },
-                onFg = { persistFg(it) },
-                onOpacity = { persistOpacity(it) },
-            )
-            Button(onClick = {
-                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }) { Text("Open accessibility settings") }
-            OutlinedButton(onClick = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }) {
-                Text("Allow microphone")
+            TabRow(selectedTabIndex = pagerState.currentPage) {
+                listOf("Setup", "Dictation", "Proofreading", "Button").forEachIndexed { i, label ->
+                    Tab(
+                        selected = pagerState.currentPage == i,
+                        onClick = { pagerScope.launch { pagerState.animateScrollToPage(i) } },
+                        text = { Text(label) },
+                    )
+                }
             }
-            OutlinedButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
-                Text("Allow notifications")
+            // Pages swipe horizontally; the pager is the single source of truth
+            // for the selected tab, so the underline follows a swipe and a tab
+            // tap animates the pager to the same page. Each page scrolls
+            // vertically on its own and pads itself for the IME (see PageScaffold).
+            HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { page ->
+                when (page) {
+                    0 -> SetupTab(
+                        ink = ink,
+                        onSurface = onSurface,
+                        onField = { field = it },
+                        onShowKeyboard = {
+                            val edit = field ?: return@SetupTab
+                            val activity = context as? Activity ?: return@SetupTab
+                            edit.requestFocus()
+                            edit.post {
+                                WindowCompat.getInsetsController(activity.window, edit)
+                                    .show(WindowInsetsCompat.Type.ime())
+                            }
+                        },
+                        onHideKeyboard = {
+                            val edit = field ?: return@SetupTab
+                            val activity = context as? Activity ?: return@SetupTab
+                            WindowCompat.getInsetsController(activity.window, edit)
+                                .hide(WindowInsetsCompat.Type.ime())
+                            edit.clearFocus()
+                        },
+                        onOpenAccessibility = {
+                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        },
+                        onAllowMicrophone = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                        onAllowNotifications = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                    )
+                    1 -> DictationTab(
+                        ink = ink,
+                        fieldColors = fieldColors,
+                        apiKey = apiKey,
+                        model = model,
+                        endpoint = endpoint,
+                        revealKey = revealKey,
+                        onApiKeyChange = {
+                            apiKey = it
+                            persist(key = it)
+                        },
+                        onModelChange = {
+                            model = it
+                            persist(nextModel = it)
+                        },
+                        onEndpointChange = {
+                            endpoint = it
+                            persist(nextEndpoint = it)
+                        },
+                        onToggleReveal = { revealKey = !revealKey },
+                    )
+                    2 -> ProofreadingTab(
+                        ink = ink,
+                        fieldColors = fieldColors,
+                        proofreadModel = proofreadModel,
+                        proofreadEndpoint = proofreadEndpoint,
+                        editing = editing,
+                        creating = creating,
+                        onProofreadModelChange = {
+                            proofreadModel = it
+                            store.saveProofreadModel(it)
+                        },
+                        onProofreadEndpointChange = {
+                            proofreadEndpoint = it
+                            store.saveProofreadEndpoint(it)
+                        },
+                        onEdit = { editing = it },
+                        onCreate = { creating = true },
+                        onDismissEditor = { editing = null; creating = false },
+                    )
+                    else -> ButtonTab(
+                        ink = ink,
+                        sizeDp = buttonSizeDp,
+                        bgArgb = buttonBg,
+                        fgArgb = buttonFg,
+                        opacityPercent = buttonOpacity,
+                        pickerFor = pickerFor,
+                        onSize = { persistSize(it) },
+                        onBg = { persistBg(it) },
+                        onFg = { persistFg(it) },
+                        onOpacity = { persistOpacity(it) },
+                        onPickCustom = { pickerFor = it },
+                    )
+                }
             }
-            Text(
-                "If the service is missing from the accessibility list, open App info, " +
-                    "the menu, and Allow restricted settings, then come back.",
-                style = MaterialTheme.typography.bodySmall,
-                color = ink,
-            )
-            OutlinedTextField(
-                value = apiKey,
-                onValueChange = {
-                    apiKey = it
-                    persist(key = it)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .imeAware(),
-                label = { Text("Groq API key") },
-                singleLine = true,
-                visualTransformation = if (revealKey) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                colors = fieldColors,
-                trailingIcon = {
-                    TextButton(onClick = { revealKey = !revealKey }) {
-                        Text(if (revealKey) "Hide" else "Show")
-                    }
-                },
-            )
-            OutlinedTextField(
-                value = model,
-                onValueChange = {
-                    model = it
-                    persist(nextModel = it)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .imeAware(),
-                label = { Text("Model") },
-                singleLine = true,
-                colors = fieldColors,
-            )
-            OutlinedTextField(
-                value = endpoint,
-                onValueChange = {
-                    endpoint = it
-                    persist(nextEndpoint = it)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .imeAware(),
-                label = { Text("Endpoint") },
-                singleLine = true,
-                colors = fieldColors,
-            )
-            Text(
-                "Saved on this phone. Updating the app keeps them. Uninstalling removes them. " +
-                    "A dragged mic stays where you left it, too.",
-                style = MaterialTheme.typography.bodySmall,
-                color = ink,
-            )
-            ProofreadingCard(ink = ink, fieldColors = fieldColors)
-            // Room to scroll the last field up, clear of the keyboard and the
-            // mic that sits on the keyboard's top corner.
-            Spacer(Modifier.height(160.dp))
         }
     }
 }
 
-// -- Proofreading -----------------------------------------------------------
+/**
+ * Scroll + inset scaffold shared by every tab page. The IME inset shrinks
+ * the page's scroll viewport to the space above the keyboard (the outer
+ * column handles status/navigation bars), so a focused field on the visible
+ * page scrolls into view instead of sitting behind the keyboard. Trailing
+ * spacer keeps the last field clear of the keyboard and the mic overlay that
+ * rides the keyboard's top corner.
+ */
+@Composable
+private fun PageScaffold(
+    ink: Color,
+    trailingClearance: Boolean,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.ime)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        content()
+        if (trailingClearance) Spacer(Modifier.height(160.dp))
+    }
+}
+
+// -- Setup tab ---------------------------------------------------------------
 
 @Composable
-private fun ProofreadingCard(ink: Color, fieldColors: androidx.compose.material3.TextFieldColors) {
-    val context = LocalContext.current
-    val store = remember { SettingsStore(context) }
-    val state by Templates.state.collectAsState()
-    var proofreadModel by remember { mutableStateOf(store.proofreadModel()) }
-    var proofreadEndpoint by remember { mutableStateOf(store.proofreadEndpoint()) }
-    var editing by remember { mutableStateOf<Template?>(null) }
-    var creating by remember { mutableStateOf(false) }
+private fun SetupTab(
+    ink: Color,
+    onSurface: Color,
+    onField: (EditText) -> Unit,
+    onShowKeyboard: () -> Unit,
+    onHideKeyboard: () -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onAllowMicrophone: () -> Unit,
+    onAllowNotifications: () -> Unit,
+) {
+    PageScaffold(ink = ink, trailingClearance = true) {
+        Text("Try it", style = MaterialTheme.typography.titleMedium, color = ink)
+        TryField(
+            onSurface = onSurface,
+            onField = onField,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onShowKeyboard) { Text("Show keyboard") }
+            OutlinedButton(onClick = onHideKeyboard) { Text("Hide keyboard") }
+        }
+        Text(
+            "A mic button appears above the keyboard. Tap it, speak, and tap again. " +
+                "The words go into the field you were typing in. Long-press the button " +
+                "and drag it if you want it somewhere else. The button leaves when the keyboard does.",
+            color = ink,
+        )
+        Button(onClick = onOpenAccessibility) { Text("Open accessibility settings") }
+        OutlinedButton(onClick = onAllowMicrophone) {
+            Text("Allow microphone")
+        }
+        OutlinedButton(onClick = onAllowNotifications) {
+            Text("Allow notifications")
+        }
+        Text(
+            "If the service is missing from the accessibility list, open App info, " +
+                "the menu, and Allow restricted settings, then come back.",
+            style = MaterialTheme.typography.bodySmall,
+            color = ink,
+        )
+    }
+}
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+// -- Dictation tab ------------------------------------------------------------
+
+@Composable
+private fun DictationTab(
+    ink: Color,
+    fieldColors: androidx.compose.material3.TextFieldColors,
+    apiKey: String,
+    model: String,
+    endpoint: String,
+    revealKey: Boolean,
+    onApiKeyChange: (String) -> Unit,
+    onModelChange: (String) -> Unit,
+    onEndpointChange: (String) -> Unit,
+    onToggleReveal: () -> Unit,
+) {
+    PageScaffold(ink = ink, trailingClearance = true) {
+        OutlinedTextField(
+            value = apiKey,
+            onValueChange = onApiKeyChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .imeAware(),
+            label = { Text("Groq API key") },
+            singleLine = true,
+            visualTransformation = if (revealKey) {
+                VisualTransformation.None
+            } else {
+                PasswordVisualTransformation()
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            colors = fieldColors,
+            trailingIcon = {
+                TextButton(onClick = onToggleReveal) {
+                    Text(if (revealKey) "Hide" else "Show")
+                }
+            },
+        )
+        OutlinedTextField(
+            value = model,
+            onValueChange = onModelChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .imeAware(),
+            label = { Text("Model") },
+            singleLine = true,
+            colors = fieldColors,
+        )
+        OutlinedTextField(
+            value = endpoint,
+            onValueChange = onEndpointChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .imeAware(),
+            label = { Text("Endpoint") },
+            singleLine = true,
+            colors = fieldColors,
+        )
+        Text(
+            "Saved on this phone. Updating the app keeps them. Uninstalling removes them. " +
+                "A dragged mic stays where you left it, too.",
+            style = MaterialTheme.typography.bodySmall,
+            color = ink,
+        )
+    }
+}
+
+// -- Proofreading tab ---------------------------------------------------------
+
+@Composable
+private fun ProofreadingTab(
+    ink: Color,
+    fieldColors: androidx.compose.material3.TextFieldColors,
+    proofreadModel: String,
+    proofreadEndpoint: String,
+    editing: Template?,
+    creating: Boolean,
+    onProofreadModelChange: (String) -> Unit,
+    onProofreadEndpointChange: (String) -> Unit,
+    onEdit: (Template?) -> Unit,
+    onCreate: () -> Unit,
+    onDismissEditor: () -> Unit,
+) {
+    val context = LocalContext.current
+    val state by Templates.state.collectAsState()
+
+    PageScaffold(ink = ink, trailingClearance = true) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
-            Text("Proofreading", style = MaterialTheme.typography.titleMedium, color = ink)
-            Text(
-                "After transcription, a Groq chat model cleans the text up " +
-                    "following the selected template. Proofreading is on by " +
-                    "default with Basic; Off inserts the raw transcript.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text("Template", style = MaterialTheme.typography.bodyMedium, color = ink)
-            TemplateRow(
-                name = "Off",
-                selected = state.activeId == Templates.OFF_ID,
-                ink = ink,
-                onSelect = { Templates.setActive(context, Templates.OFF_ID) },
-            )
-            state.templates.forEach { template ->
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Proofreading", style = MaterialTheme.typography.titleMedium, color = ink)
+                Text(
+                    "After transcription, a Groq chat model cleans the text up " +
+                        "following the selected template. Proofreading is on by " +
+                        "default with Basic; Off inserts the raw transcript.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text("Template", style = MaterialTheme.typography.bodyMedium, color = ink)
                 TemplateRow(
-                    name = template.name.ifBlank { template.id },
-                    selected = state.activeId == template.id,
+                    name = "Off",
+                    selected = state.activeId == Templates.OFF_ID,
                     ink = ink,
-                    onSelect = { Templates.setActive(context, template.id) },
-                    onEdit = { editing = template },
+                    onSelect = { Templates.setActive(context, Templates.OFF_ID) },
+                )
+                state.templates.forEach { template ->
+                    TemplateRow(
+                        name = template.name.ifBlank { template.id },
+                        selected = state.activeId == template.id,
+                        ink = ink,
+                        onSelect = { Templates.setActive(context, template.id) },
+                        onEdit = { onEdit(template) },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OutlinedButton(onClick = onCreate) { Text("New template") }
+                }
+                OutlinedTextField(
+                    value = proofreadModel,
+                    onValueChange = onProofreadModelChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imeAware(),
+                    label = { Text("Proofread model") },
+                    singleLine = true,
+                    colors = fieldColors,
+                )
+                OutlinedTextField(
+                    value = proofreadEndpoint,
+                    onValueChange = onProofreadEndpointChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imeAware(),
+                    label = { Text("Proofread endpoint") },
+                    singleLine = true,
+                    colors = fieldColors,
+                )
+                Text(
+                    "Templates and the selection sync through CouchDB, so they survive " +
+                        "reinstalls and follow you to your other phones. Dictation works " +
+                        "offline from the copy on this phone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedButton(onClick = { creating = true }) { Text("New template") }
-            }
-            OutlinedTextField(
-                value = proofreadModel,
-                onValueChange = {
-                    proofreadModel = it
-                    store.saveProofreadModel(it)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .imeAware(),
-                label = { Text("Proofread model") },
-                singleLine = true,
-                colors = fieldColors,
-            )
-            OutlinedTextField(
-                value = proofreadEndpoint,
-                onValueChange = {
-                    proofreadEndpoint = it
-                    store.saveProofreadEndpoint(it)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .imeAware(),
-                label = { Text("Proofread endpoint") },
-                singleLine = true,
-                colors = fieldColors,
-            )
-            Text(
-                "Templates and the selection sync through CouchDB, so they survive " +
-                    "reinstalls and follow you to your other phones. Dictation works " +
-                    "offline from the copy on this phone.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 
     when {
-        creating -> TemplateEditorDialog(template = null, ink = ink, fieldColors = fieldColors, onDismiss = { creating = false })
-        editing != null -> TemplateEditorDialog(template = editing, ink = ink, fieldColors = fieldColors, onDismiss = { editing = null })
+        creating -> TemplateEditorDialog(
+            template = null,
+            ink = ink,
+            fieldColors = fieldColors,
+            onDismiss = onDismissEditor,
+        )
+        editing != null -> TemplateEditorDialog(
+            template = editing,
+            ink = ink,
+            fieldColors = fieldColors,
+            onDismiss = onDismissEditor,
+        )
+    }
+}
+
+// -- Button tab ---------------------------------------------------------------
+
+@Composable
+private fun ButtonTab(
+    ink: Color,
+    sizeDp: Int,
+    bgArgb: Int,
+    fgArgb: Int,
+    opacityPercent: Int,
+    pickerFor: String?,
+    onSize: (Int) -> Unit,
+    onBg: (Int) -> Unit,
+    onFg: (Int) -> Unit,
+    onOpacity: (Int) -> Unit,
+    onPickCustom: (String?) -> Unit,
+) {
+    PageScaffold(ink = ink, trailingClearance = false) {
+        Text("Button appearance", style = MaterialTheme.typography.titleMedium, color = ink)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(110.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(sizeDp.dp)
+                    .alpha(SettingsStore.opacityFraction(opacityPercent))
+                    .background(Color(bgArgb), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_mic),
+                    contentDescription = null,
+                    tint = Color(fgArgb),
+                    modifier = Modifier.size((sizeDp - 2 * SettingsStore.paddingDp(sizeDp)).dp),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Button size", style = MaterialTheme.typography.bodyMedium, color = ink)
+            Text(
+                "$sizeDp dp",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = sizeDp.toFloat(),
+            onValueChange = { onSize(it.roundToInt()) },
+            valueRange = SettingsStore.MIN_BUTTON_DP.toFloat()..SettingsStore.MAX_BUTTON_DP.toFloat(),
+            steps = SizeSteps,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = "Mic button size" },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("${SettingsStore.MIN_BUTTON_DP}", style = MaterialTheme.typography.bodySmall, color = ink)
+            Text("${SettingsStore.MAX_BUTTON_DP}", style = MaterialTheme.typography.bodySmall, color = ink)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Transparency", style = MaterialTheme.typography.bodyMedium, color = ink)
+            Text(
+                "$opacityPercent%",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = opacityPercent.toFloat(),
+            onValueChange = { onOpacity(it.roundToInt()) },
+            valueRange = SettingsStore.MIN_BUTTON_OPACITY.toFloat()..SettingsStore.MAX_BUTTON_OPACITY.toFloat(),
+            steps = OpacitySteps,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = "Button transparency" },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("${SettingsStore.MIN_BUTTON_OPACITY}%", style = MaterialTheme.typography.bodySmall, color = ink)
+            Text("${SettingsStore.MAX_BUTTON_OPACITY}%", style = MaterialTheme.typography.bodySmall, color = ink)
+        }
+        Text("Background color", style = MaterialTheme.typography.bodyMedium, color = ink)
+        ColorSwatchRow(
+            selected = bgArgb,
+            descPrefix = "Background color",
+            customLabel = "Custom background",
+            onPick = onBg,
+            onCustom = { onPickCustom("bg") },
+        )
+        Text("Icon color", style = MaterialTheme.typography.bodyMedium, color = ink)
+        ColorSwatchRow(
+            selected = fgArgb,
+            descPrefix = "Icon color",
+            customLabel = "Custom icon",
+            onPick = onFg,
+            onCustom = { onPickCustom("fg") },
+        )
+        Text(
+            "Changes apply right away, to this preview and the overlay on the " +
+                "keyboard. Recording still turns the button red and transcribing gray.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (pickerFor != null) {
+        ColorPickerDialog(
+            title = if (pickerFor == "bg") "Background color" else "Icon color",
+            initial = if (pickerFor == "bg") bgArgb else fgArgb,
+            ink = ink,
+            onDismiss = { onPickCustom(null) },
+            onPick = { argb ->
+                if (pickerFor == "bg") onBg(argb) else onFg(argb)
+                onPickCustom(null)
+            },
+        )
     }
 }
 
@@ -575,144 +849,6 @@ private val ButtonColorPresets = listOf(
 )
 
 private fun hex6(argb: Int): String = "%06X".format(argb and 0xFFFFFF)
-
-@Composable
-private fun ButtonAppearanceCard(
-    sizeDp: Int,
-    bgArgb: Int,
-    fgArgb: Int,
-    opacityPercent: Int,
-    ink: Color,
-    onSize: (Int) -> Unit,
-    onBg: (Int) -> Unit,
-    onFg: (Int) -> Unit,
-    onOpacity: (Int) -> Unit,
-) {
-    var pickerFor by remember { mutableStateOf<String?>(null) }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Button appearance", style = MaterialTheme.typography.titleMedium, color = ink)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(110.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(sizeDp.dp)
-                        .alpha(SettingsStore.opacityFraction(opacityPercent))
-                        .background(Color(bgArgb), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_mic),
-                        contentDescription = null,
-                        tint = Color(fgArgb),
-                        modifier = Modifier.size((sizeDp - 2 * SettingsStore.paddingDp(sizeDp)).dp),
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Button size", style = MaterialTheme.typography.bodyMedium, color = ink)
-                Text(
-                    "$sizeDp dp",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            Slider(
-                value = sizeDp.toFloat(),
-                onValueChange = { onSize(it.roundToInt()) },
-                valueRange = SettingsStore.MIN_BUTTON_DP.toFloat()..SettingsStore.MAX_BUTTON_DP.toFloat(),
-                steps = SizeSteps,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics { contentDescription = "Mic button size" },
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("${SettingsStore.MIN_BUTTON_DP}", style = MaterialTheme.typography.bodySmall, color = ink)
-                Text("${SettingsStore.MAX_BUTTON_DP}", style = MaterialTheme.typography.bodySmall, color = ink)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Transparency", style = MaterialTheme.typography.bodyMedium, color = ink)
-                Text(
-                    "$opacityPercent%",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            Slider(
-                value = opacityPercent.toFloat(),
-                onValueChange = { onOpacity(it.roundToInt()) },
-                valueRange = SettingsStore.MIN_BUTTON_OPACITY.toFloat()..SettingsStore.MAX_BUTTON_OPACITY.toFloat(),
-                steps = OpacitySteps,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics { contentDescription = "Button transparency" },
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("${SettingsStore.MIN_BUTTON_OPACITY}%", style = MaterialTheme.typography.bodySmall, color = ink)
-                Text("${SettingsStore.MAX_BUTTON_OPACITY}%", style = MaterialTheme.typography.bodySmall, color = ink)
-            }
-            Text("Background color", style = MaterialTheme.typography.bodyMedium, color = ink)
-            ColorSwatchRow(
-                selected = bgArgb,
-                descPrefix = "Background color",
-                customLabel = "Custom background",
-                onPick = onBg,
-                onCustom = { pickerFor = "bg" },
-            )
-            Text("Icon color", style = MaterialTheme.typography.bodyMedium, color = ink)
-            ColorSwatchRow(
-                selected = fgArgb,
-                descPrefix = "Icon color",
-                customLabel = "Custom icon",
-                onPick = onFg,
-                onCustom = { pickerFor = "fg" },
-            )
-            Text(
-                "Changes apply right away, to this preview and the overlay on the " +
-                    "keyboard. Recording still turns the button red and transcribing gray.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-    if (pickerFor != null) {
-        ColorPickerDialog(
-            title = if (pickerFor == "bg") "Background color" else "Icon color",
-            initial = if (pickerFor == "bg") bgArgb else fgArgb,
-            ink = ink,
-            onDismiss = { pickerFor = null },
-            onPick = { argb ->
-                if (pickerFor == "bg") onBg(argb) else onFg(argb)
-                pickerFor = null
-            },
-        )
-    }
-}
-
 @Composable
 private fun ColorSwatchRow(
     selected: Int,

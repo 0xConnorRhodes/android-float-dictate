@@ -181,7 +181,9 @@ launch_ready() {
   e2e_launch "$PKG/.MainActivity"
   e2e_wait_text "Keyboard Dictate" 20
   enable_a11y
-  sleep 2
+  # This scenario drives the Button tab exclusively.
+  e2e_tap_text "Button"
+  sleep 1
 }
 
 launch_ready
