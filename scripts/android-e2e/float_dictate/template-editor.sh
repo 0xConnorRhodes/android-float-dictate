@@ -183,7 +183,14 @@ e2e_tap_text "Edit E2E Renamed copy"
 e2e_wait_text "Template name" 10
 close_dialog_by "Delete"
 sleep 1
-e2e_scroll_to_text "Templates and the selection sync" 8
+# Assert the copy is gone: scroll to the card's bottom (the endpoint label
+# is the last exact-text node above the closing note; one extra swipe pins
+# the column at max scroll) and check the dump. e2e_node_bounds matches
+# exact node text only, so the long note sentence itself is not a usable
+# scroll target.
+e2e_scroll_to_text "Proofread endpoint" 8
+adb_e shell input swipe 540 1800 540 500 400
+sleep 1
 if e2e_text_on_screen "E2E Renamed copy"; then
   echo "deleted template copy still on screen" >&2
   exit 1
@@ -192,6 +199,7 @@ if cache_has "E2E Renamed copy"; then
   echo "deleted template copy still in the cache" >&2
   exit 1
 fi
+e2e_screenshot 09-after-delete
 
 # Select the renamed template, then restore Off.
 e2e_scroll_to_text "Template E2E Renamed"
