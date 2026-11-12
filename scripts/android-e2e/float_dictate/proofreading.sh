@@ -222,3 +222,7 @@ e2e_tap_text "Template Off"
 sleep 2
 assert_active "off" "restoring Off"
 e2e_screenshot 05-off-restored
+# Leave the app stopped: the page is scrolled to the proofreading card and
+# the next scenario in the suite reuses the running instance, whose scroll
+# helper only hunts downward.
+adb_e shell am force-stop "$PKG"
