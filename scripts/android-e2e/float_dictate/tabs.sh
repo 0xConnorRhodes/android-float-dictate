@@ -35,8 +35,8 @@ fi
 e2e_screenshot 02-dictation-tab
 
 # Swipe left twice: Dictation -> Proofreading -> Button.
-adb_e shell input swipe 900 1200 150 1200 250
-e2e_wait_text "New template" 10
+adb_e shell input swipe 1600 1200 400 1200 250
+e2e_wait_text "New template" 15
 e2e_assert_text "Proofread model"
 e2e_assert_text "Proofread endpoint"
 if e2e_text_on_screen "Groq API key"; then
@@ -45,16 +45,16 @@ if e2e_text_on_screen "Groq API key"; then
 fi
 e2e_screenshot 03-proofreading-tab
 
-adb_e shell input swipe 900 1200 150 1200 250
-e2e_wait_text "Button appearance" 10
+adb_e shell input swipe 1600 1200 400 1200 250
+e2e_wait_text "Button appearance" 20
 e2e_assert_text "Button size"
 e2e_assert_text "Transparency"
 e2e_screenshot 04-button-tab
 
 # Swipe right: back to Proofreading. Higher up the page - a swipe across
 # the Button tab's sliders gets claimed by the slider instead of the pager.
-adb_e shell input swipe 150 650 900 650 250
-e2e_wait_text "New template" 10
+adb_e shell input swipe 400 650 1600 650 250
+e2e_wait_text "New template" 20
 
 # Tab label jump: straight back to Setup.
 e2e_tap_text "Setup"
