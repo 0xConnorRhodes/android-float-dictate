@@ -106,6 +106,9 @@ scroll_label_on_screen() {
 }
 
 show_keyboard() {
+  # The Show/Hide controls live on the Setup tab; this scenario is on Button.
+  e2e_tap_text "Setup"
+  sleep 1
   scroll_label_on_screen "Show keyboard"
   e2e_tap_text "Show keyboard"
   local rect="" i
@@ -122,11 +125,18 @@ show_keyboard() {
 }
 
 hide_keyboard() {
+  e2e_tap_text "Setup"
+  sleep 1
   scroll_label_on_screen "Hide keyboard"
   e2e_tap_text "Hide keyboard"
   local i
   for i in 1 2 3 4 5 6 7 8 9 10; do
-    if ! ime_shown && [ -z "$(button_rect)" ]; then return 0; fi
+    if ! ime_shown && [ -z "$(button_rect)" ]; then
+      # Every step after a hide continues on the Button tab.
+      e2e_tap_text "Button"
+      sleep 1
+      return 0
+    fi
     sleep 1
   done
 }
