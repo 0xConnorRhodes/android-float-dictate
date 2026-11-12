@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -76,6 +78,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.layout.heightIn
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -83,6 +86,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.connor.keyboarddictate.R
 import com.connor.keyboarddictate.SettingsStore
+import com.connor.keyboarddictate.Template
+import com.connor.keyboarddictate.Templates
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -123,6 +128,12 @@ fun SetupScreen() {
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Template cache reads are instant; sync pushes/pulls in the background.
+    LaunchedEffect(resumeTick) {
+        Templates.refresh(context)
+        Templates.sync(context)
     }
 
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -314,9 +325,233 @@ fun SetupScreen() {
                 style = MaterialTheme.typography.bodySmall,
                 color = ink,
             )
+            ProofreadingCard(ink = ink, fieldColors = fieldColors)
             // Room to scroll the last field up, clear of the keyboard and the
             // mic that sits on the keyboard's top corner.
             Spacer(Modifier.height(160.dp))
+        }
+    }
+}
+
+// -- Proofreading -----------------------------------------------------------
+
+@Composable
+private fun ProofreadingCard(ink: Color, fieldColors: androidx.compose.material3.TextFieldColors) {
+    val context = LocalContext.current
+    val store = remember { SettingsStore(context) }
+    val state by Templates.state.collectAsState()
+    var proofreadModel by remember { mutableStateOf(store.proofreadModel()) }
+    var proofreadEndpoint by remember { mutableStateOf(store.proofreadEndpoint()) }
+    var editing by remember { mutableStateOf<Template?>(null) }
+    var creating by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Proofreading", style = MaterialTheme.typography.titleMedium, color = ink)
+            Text(
+                "After transcription, a Groq chat model cleans the text up " +
+                    "following the selected template. Off inserts the raw transcript.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text("Template", style = MaterialTheme.typography.bodyMedium, color = ink)
+            TemplateRow(
+                name = "Off",
+                selected = state.activeId == Templates.OFF_ID,
+                ink = ink,
+                onSelect = { Templates.setActive(context, Templates.OFF_ID) },
+            )
+            state.templates.forEach { template ->
+                TemplateRow(
+                    name = template.name.ifBlank { template.id },
+                    selected = state.activeId == template.id,
+                    ink = ink,
+                    onSelect = { Templates.setActive(context, template.id) },
+                    onEdit = { editing = template },
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(onClick = { creating = true }) { Text("New template") }
+            }
+            OutlinedTextField(
+                value = proofreadModel,
+                onValueChange = {
+                    proofreadModel = it
+                    store.saveProofreadModel(it)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imeAware(),
+                label = { Text("Proofread model") },
+                singleLine = true,
+                colors = fieldColors,
+            )
+            OutlinedTextField(
+                value = proofreadEndpoint,
+                onValueChange = {
+                    proofreadEndpoint = it
+                    store.saveProofreadEndpoint(it)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imeAware(),
+                label = { Text("Proofread endpoint") },
+                singleLine = true,
+                colors = fieldColors,
+            )
+            Text(
+                "Templates and the selection sync through CouchDB, so they survive " +
+                    "reinstalls and follow you to your other phones. Dictation works " +
+                    "offline from the copy on this phone.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    when {
+        creating -> TemplateEditorDialog(template = null, ink = ink, fieldColors = fieldColors, onDismiss = { creating = false })
+        editing != null -> TemplateEditorDialog(template = editing, ink = ink, fieldColors = fieldColors, onDismiss = { editing = null })
+    }
+}
+
+@Composable
+private fun TemplateRow(
+    name: String,
+    selected: Boolean,
+    ink: Color,
+    onSelect: () -> Unit,
+    onEdit: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onSelect() }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onSelect)
+        Text(
+            name,
+            style = MaterialTheme.typography.bodyMedium,
+            color = ink,
+            modifier = Modifier.semantics { contentDescription = "Template $name" },
+        )
+        Spacer(Modifier.weight(1f))
+        if (onEdit != null) {
+            TextButton(onClick = onEdit, modifier = Modifier.semantics { contentDescription = "Edit $name" }) {
+                Text("Edit")
+            }
+        }
+    }
+}
+
+@Composable
+private fun TemplateEditorDialog(
+    template: Template?,
+    ink: Color,
+    fieldColors: androidx.compose.material3.TextFieldColors,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var name by remember { mutableStateOf(template?.name.orEmpty()) }
+    var prompt by remember { mutableStateOf(template?.prompt.orEmpty()) }
+    val isBasic = template?.id == Templates.BASIC_ID
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    if (template == null) "New template" else "Edit template",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ink,
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imeAware()
+                        .semantics { contentDescription = "Template name" },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    colors = fieldColors,
+                )
+                OutlinedTextField(
+                    value = prompt,
+                    onValueChange = { prompt = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 160.dp)
+                        .imeAware()
+                        .semantics { contentDescription = "Template prompt" },
+                    label = { Text("System prompt") },
+                    minLines = 5,
+                    colors = fieldColors,
+                )
+                Text(
+                    "The prompt is sent with every dictation as the system message; " +
+                        "the transcript is the user message. Ask for the cleaned text " +
+                        "and nothing else.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (template != null) {
+                        if (!isBasic) {
+                            TextButton(onClick = {
+                                Templates.deleteTemplate(context, template.id)
+                                onDismiss()
+                            }) { Text("Delete") }
+                            TextButton(onClick = {
+                                Templates.duplicate(context, template.id)
+                                onDismiss()
+                            }) { Text("Duplicate") }
+                        } else {
+                            TextButton(onClick = {
+                                Templates.restoreBasic(context)
+                                name = Templates.BASIC_NAME
+                                prompt = Templates.BASIC_PROMPT
+                            }) { Text("Restore factory") }
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Button(
+                        onClick = {
+                            val cleanName = name.trim()
+                            val cleanPrompt = prompt.trim()
+                            if (cleanName.isNotEmpty() && cleanPrompt.isNotEmpty()) {
+                                if (template == null) {
+                                    Templates.createTemplate(context, cleanName, cleanPrompt)
+                                } else {
+                                    Templates.saveTemplate(context, template.copy(name = cleanName, prompt = cleanPrompt))
+                                }
+                                onDismiss()
+                            }
+                        },
+                        enabled = name.isNotBlank() && prompt.isNotBlank(),
+                    ) { Text("Save") }
+                }
+            }
         }
     }
 }

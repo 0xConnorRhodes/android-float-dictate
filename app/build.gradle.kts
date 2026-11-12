@@ -14,6 +14,8 @@ val versionProps = Properties().apply {
     if (f.isFile) f.inputStream().use { load(it) }
 }
 
+
+
 android {
     namespace = "com.connor.keyboarddictate"
     compileSdk = 35
@@ -26,6 +28,11 @@ android {
         versionCode = (versionProps.getProperty("versionCode") ?: "1").toInt()
         versionName = versionProps.getProperty("versionName") ?: "1.0"
         vectorDrawables { useSupportLibrary = true }
+
+        // CouchDB (couch.example.com); same credentials as health/notes.
+        // Used for the proofreading template library and the active
+        // template selection (float-dictate-templates).
+                        
         buildConfigField(
             "String",
             "SOURCE_HASH",
@@ -44,6 +51,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+
+    testOptions {
+        // Proofreader logs via android.util.Log; unit tests run on the JVM
+        // where the android.jar stub would otherwise throw.
+        unitTests.isReturnDefaultValues = true
+    }
 
     buildFeatures { compose = true; buildConfig = true }
     packaging {
@@ -67,4 +80,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
 
     testImplementation("junit:junit:4.13.2")
+    // Real org.json on the JVM for tests that build/parse request and
+    // response bodies (on device android.jar provides the same API).
+    testImplementation("org.json:json:20240303")
 }

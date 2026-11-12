@@ -505,8 +505,24 @@ class DictateAccessibilityService : AccessibilityService() {
             return
         }
         scope.launch {
+            val store = SettingsStore(this@DictateAccessibilityService)
             val result = withContext(Dispatchers.IO) {
-                runCatching { GroqClient.transcribe(upload, SettingsStore(this@DictateAccessibilityService).get()) }
+                runCatching { GroqClient.transcribe(upload, store.get()) }
+                    .map { raw ->
+                        // Insertion waits for the proofread; the button stays in
+                        // the TRANSCRIBING phase through this. Proofreader never
+                        // throws; it returns the raw transcript on any failure.
+                        if (raw.isBlank()) raw
+                        else {
+                            Proofreader.clean(
+                                raw,
+                                Templates.activePrompt(this@DictateAccessibilityService),
+                                store.proofreadModel(),
+                                store.proofreadEndpoint(),
+                                store.get().apiKey,
+                            )
+                        }
+                    }
             }
             result.fold(
                 onSuccess = { text ->

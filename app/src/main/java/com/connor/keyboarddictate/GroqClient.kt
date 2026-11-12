@@ -3,6 +3,8 @@ package com.connor.keyboarddictate
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Groq's OpenAI-compatible transcription endpoint. The API key, model, and
@@ -43,6 +45,79 @@ object GroqClient {
         } finally {
             conn.disconnect()
         }
+    }
+
+    /**
+     * OpenAI-compatible chat completion, used for proofreading. Returns the raw
+     * response body; throws [Failure] on any non-2xx. Shorter timeouts than
+     * transcription: a hung proofread must not hold a dictation hostage, the
+     * raw transcript is the fallback.
+     */
+    fun chat(endpoint: String, apiKey: String, body: ByteArray): String {
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 20_000
+            readTimeout = 30_000
+            setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+            // Cloudflare rejects the bare Java client signature (error 1010).
+            setRequestProperty("User-Agent", "KeyboardDictate/1 (Android)")
+        }
+        try {
+            conn.outputStream.use { it.write(body) }
+            val status = conn.responseCode
+            val text = (if (status in 200..299) conn.inputStream else conn.errorStream)
+                ?.use { it.readBytes().decodeToString() }
+                .orEmpty()
+                .trim()
+            if (status !in 200..299) {
+                throw Failure(status, "Groq $status: ${text.take(300)}")
+            }
+            return text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Visible for tests. Does not include the API key. */
+    internal fun chatBody(
+        model: String,
+        system: String,
+        user: String,
+        maxCompletionTokens: Int,
+    ): ByteArray = JSONObject()
+        .put("model", model)
+        .put(
+            "messages",
+            JSONArray()
+                .put(JSONObject().put("role", "system").put("content", system))
+                .put(JSONObject().put("role", "user").put("content", user)),
+        )
+        .put("temperature", 0)
+        .put("reasoning_effort", "low")
+        .put("include_reasoning", false)
+        .put("max_completion_tokens", maxCompletionTokens)
+        .toString()
+        .encodeToByteArray()
+
+    /** Reasoning tokens spend the same completion budget as the answer, so the
+     *  budget scales with the transcript and never starts below a floor. */
+    internal fun completionBudget(transcript: String): Int =
+        (transcript.length / 2 + 512).coerceIn(1024, 16_384)
+
+    class ProofreadResult(val content: String, val finishReason: String)
+
+    /** Visible for tests. Null when the body has no choice to read. */
+    internal fun parseChat(body: String): ProofreadResult? = try {
+        val choice = JSONObject(body).optJSONArray("choices")?.optJSONObject(0) ?: return null
+        ProofreadResult(
+            content = choice.optJSONObject("message")?.optString("content").orEmpty(),
+            finishReason = choice.optString("finish_reason"),
+        )
+    } catch (e: Exception) {
+        null
     }
 
     /** Visible for tests. Does not include the API key. */

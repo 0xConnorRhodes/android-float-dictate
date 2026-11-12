@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# Template editor: create a template, rename it, duplicate it, delete the
+# copy, select it, and assert persistence in the local cache and (best
+# effort) CouchDB. Restores Off and removes its CouchDB docs at the end.
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+PKG="${E2E_PKG:?}"
+
+adb_e shell wm size reset >/dev/null 2>&1 || true
+adb_e shell wm density reset >/dev/null 2>&1 || true
+
+active_id() {
+  adb_e shell "run-as $PKG cat shared_prefs/templates.xml" 2>/dev/null | tr -d '\r' \
+    | sed -n 's/.*<string name="active_id">\([^<]*\)<\/string>.*/\1/p' | tail -1
+}
+assert_active() { # EXPECTED LABEL
+  local got
+  got=$(active_id)
+  echo "active_id=${got:-missing} want $1"
+  if [ "${got:-}" != "$1" ]; then
+    echo "active template is ${got:-missing}, want $1 ($2)" >&2
+    adb_e shell "run-as $PKG cat shared_prefs/templates.xml" >&2 || true
+    exit 1
+  fi
+}
+cache_has() { # SUBSTRING
+  adb_e shell "run-as $PKG cat shared_prefs/templates.xml" 2>/dev/null | tr -d '\r' | grep -qF -- "$1"
+}
+assert_cache_has() {
+  if ! cache_has "$1"; then
+    echo "template cache does not contain: $1" >&2
+    adb_e shell "run-as $PKG cat shared_prefs/templates.xml" >&2 || true
+    exit 1
+  fi
+}
+# Focus a text field by its content-desc, drop the IME it raises (so later
+# taps are not eaten by the keyboard), then type into the focused field.
+focus_and_type() { # DESC TEXT
+  e2e_tap_text "$1"
+  local i
+  for i in 1 2 3 4 5; do
+    if adb_e shell dumpsys input_method | tr -d '\r' | grep -q mInputShown=true; then break; fi
+    sleep 1
+  done
+  if adb_e shell dumpsys input_method | tr -d '\r' | grep -q mInputShown=true; then
+    adb_e shell input keyevent 4
+    sleep 1
+  fi
+  adb_e shell input text "$2"
+}
+# Type TEXT over whatever DESC holds: focus, close the IME, clear with DELs, retype.
+replace_field() { # DESC LENGTH TEXT
+  local dels="" i
+  for i in $(seq 1 "$2"); do dels="$dels 67"; done
+  e2e_tap_text "$1"
+  sleep 1
+  if adb_e shell dumpsys input_method | tr -d '\r' | grep -q mInputShown=true; then
+    adb_e shell input keyevent 4
+    sleep 1
+  fi
+  adb_e shell input keyevent $dels
+  adb_e shell input text "$3"
+}
+
+adb_e shell "run-as $PKG rm -f shared_prefs/templates.xml" >/dev/null 2>&1 || true
+adb_e shell am force-stop "$PKG"
+
+e2e_launch "$PKG/.MainActivity"
+e2e_wait_text "Keyboard Dictate" 30
+sleep 2
+
+# Create.
+e2e_scroll_to_text "Proofreading"
+e2e_wait_text "New template" 10
+e2e_screenshot 01-card
+e2e_tap_text "New template"
+e2e_wait_text "Template name" 10
+e2e_screenshot 02-editor-new
+focus_and_type "Template name" "E2E%sTemp"
+focus_and_type "Template prompt" "Fix%sup%se2e%stext."
+e2e_screenshot 03-editor-filled
+e2e_tap_text "Save"
+e2e_scroll_to_text "E2E Temp" 8
+assert_cache_has "E2E Temp"
+e2e_screenshot 04-created
+
+# Rename.
+e2e_tap_text "Edit E2E Temp"
+e2e_wait_text "Template name" 10
+replace_field "Template name" 12 "E2E%sRenamed"
+e2e_screenshot 05-renamed-dialog
+e2e_tap_text "Save"
+e2e_scroll_to_text "E2E Renamed" 8
+assert_cache_has "E2E Renamed"
+e2e_screenshot 06-renamed
+
+# Duplicate, then delete the copy.
+e2e_tap_text "Edit E2E Renamed"
+e2e_wait_text "Duplicate" 10
+e2e_screenshot 07-duplicate-dialog
+e2e_tap_text "Duplicate"
+e2e_scroll_to_text "E2E Renamed copy" 8
+assert_cache_has "E2E Renamed copy"
+e2e_screenshot 08-duplicated
+e2e_tap_text "Edit E2E Renamed copy"
+e2e_wait_text "Template name" 10
+e2e_tap_text "Delete"
+sleep 1
+e2e_scroll_to_text "Templates and the selection sync" 8
+if e2e_text_on_screen "E2E Renamed copy"; then
+  echo "deleted template copy still on screen" >&2
+  exit 1
+fi
+if cache_has "E2E Renamed copy"; then
+  echo "deleted template copy still in the cache" >&2
+  exit 1
+fi
+
+# Select the renamed template, then restore Off.
+e2e_scroll_to_text "Template E2E Renamed"
+e2e_tap_text "Template E2E Renamed"
+sleep 2
+got=$(active_id)
+case "$got" in
+  template:*) echo "selected $got" ;;
+  *) echo "active template is ${got:-missing}, want a template:<id> (selecting E2E Renamed)" >&2; exit 1 ;;
+esac
+e2e_screenshot 09-selected
+e2e_tap_text "Off"
+sleep 2
+assert_active "off" "restoring Off"
+e2e_screenshot 10-off-restored
+
+# Best-effort: remove this scenario's docs from CouchDB so the synced
+# library does not accumulate test templates on other phones.
+FORGE_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+python3 - "$FORGE_ROOT" <<'PY' || true
+import base64, json, pathlib, subprocess, sys, urllib.request
+forge = pathlib.Path(sys.argv[1])
+password = subprocess.check_output(
+    text=True, stderr=subprocess.DEVNULL,
+).strip()
+auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+base = "https://couch.example.com/float-dictate-templates"
+
+def req(path, method="GET", body=None):
+    r = urllib.request.Request(base + path, method=method,
+                               headers={"Authorization": auth})
+    if body is not None:
+        r = urllib.request.Request(base + path, method=method,
+                                   headers={"Authorization": auth},
+                                   data=json.dumps(body).encode())
+    with urllib.request.urlopen(r, timeout=30) as resp:
+        return json.loads(resp.read().decode())
+
+rows = req("/_all_docs?include_docs=true").get("rows", [])
+for row in rows:
+    doc = row.get("doc") or {}
+    if doc.get("name", "").startswith("E2E"):
+        req(f"/{row['id']}?rev={row['value']['rev']}", method="DELETE")
+        print(f"removed e2e doc {row['id']}")
+PY

@@ -106,6 +106,20 @@ class SettingsStore(context: Context) {
             .commit()
     }
 
+    fun proofreadModel(): String =
+        prefs.getString(KEY_PROOFREAD_MODEL, null)?.ifBlank { null } ?: DEFAULT_PROOFREAD_MODEL
+
+    fun proofreadEndpoint(): String =
+        prefs.getString(KEY_PROOFREAD_ENDPOINT, null)?.ifBlank { null } ?: DEFAULT_PROOFREAD_ENDPOINT
+
+    fun saveProofreadModel(model: String) {
+        prefs.edit().putString(KEY_PROOFREAD_MODEL, model).apply()
+    }
+
+    fun saveProofreadEndpoint(endpoint: String) {
+        prefs.edit().putString(KEY_PROOFREAD_ENDPOINT, endpoint).apply()
+    }
+
     fun register(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         prefs.registerOnSharedPreferenceChangeListener(listener)
     }
@@ -129,6 +143,10 @@ class SettingsStore(context: Context) {
         private const val KEY_BTN_Y = "button_y_frac"
         const val DEFAULT_MODEL = "whisper-large-v3-turbo"
         const val DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions"
+        const val KEY_PROOFREAD_MODEL = "proofread_model"
+        const val KEY_PROOFREAD_ENDPOINT = "proofread_endpoint"
+        const val DEFAULT_PROOFREAD_MODEL = "openai/gpt-oss-20b"
+        const val DEFAULT_PROOFREAD_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
         const val DEFAULT_BUTTON_DP = 56
         const val MIN_BUTTON_DP = 24
         const val MAX_BUTTON_DP = 96
