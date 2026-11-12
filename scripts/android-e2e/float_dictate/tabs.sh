@@ -51,8 +51,9 @@ e2e_assert_text "Button size"
 e2e_assert_text "Transparency"
 e2e_screenshot 04-button-tab
 
-# Swipe right: back to Proofreading.
-adb_e shell input swipe 150 1200 900 1200 250
+# Swipe right: back to Proofreading. Higher up the page - a swipe across
+# the Button tab's sliders gets claimed by the slider instead of the pager.
+adb_e shell input swipe 150 650 900 650 250
 e2e_wait_text "New template" 10
 
 # Tab label jump: straight back to Setup.
