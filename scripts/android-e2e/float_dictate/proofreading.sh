@@ -184,7 +184,14 @@ if ! grep -q "groq status=200" "$E2E_OUT/logcat.txt"; then
 fi
 
 # The field must hold cleaned text: morning/thanks present, um/uh gone.
-texts=$(field_texts)
+# The TryField holds focus after the insert, so its blinking cursor can
+# keep uiautomator from idling - retry the extraction before failing.
+texts=""
+for _try in 1 2 3 4 5; do
+  sleep 2
+  texts=$(field_texts)
+  [ -n "$texts" ] && break
+done
 lower=$(printf '%s\n' "$texts" | tr '[:upper:]' '[:lower:]' || true)
 case "$lower" in
   *morning*) ;;
