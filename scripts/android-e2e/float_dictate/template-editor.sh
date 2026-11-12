@@ -7,6 +7,13 @@ PKG="${E2E_PKG:?}"
 
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
+# This scenario types into fields but never needs the soft keyboard, and the
+# per-app AVD persists show_ime_with_hard_keyboard=1 from keyboard-button.sh.
+# With a hard keyboard configured and this setting 0, focusing a field does
+# not raise the IME at all - which removes the whole stolen-tap class: the
+# IME here could raise SECONDS after a field tap, re-layout the dialog, and
+# redirect the next tap into a Gboard key.
+adb_e shell settings put secure show_ime_with_hard_keyboard 0
 
 active_id() {
   adb_e shell "run-as $PKG cat shared_prefs/templates.xml" 2>/dev/null | tr -d '\r' \
