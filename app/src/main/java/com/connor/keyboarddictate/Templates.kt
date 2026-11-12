@@ -95,7 +95,17 @@ object Templates {
     }
 
     fun refresh(context: Context) {
-        _state.value = State(cached(context), activeId(context))
+        val next = State(cached(context), activeId(context))
+        val prev = _state.value
+        // Publish only when something the UI renders changed. Sync completion
+        // flips internal bookkeeping (revs, dirty flags) minutes-of-network
+        // after a mutation; republishing identical content recomposes and
+        // invalidates the a11y tree, which starves uiautomator dumps of idle
+        // windows (seen live in the template-editor e2e).
+        val same = next.activeId == prev.activeId &&
+            next.templates.map { "${it.id}\n${it.name}\n${it.prompt}" } ==
+                prev.templates.map { "${it.id}\n${it.name}\n${it.prompt}" }
+        if (!same) _state.value = next
     }
 
     // -- writes (cache first, push best-effort) ------------------------------
