@@ -90,8 +90,7 @@ e2e_wait_text "Keyboard Dictate" 30
 sleep 2
 
 # Create.
-e2e_scroll_to_text "Proofreading"
-e2e_wait_text "New template" 10
+e2e_scroll_to_text "New template"
 e2e_screenshot 01-card
 e2e_tap_text "New template"
 e2e_wait_text "Template name" 10

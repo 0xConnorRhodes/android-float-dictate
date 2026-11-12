@@ -116,10 +116,8 @@ enable_a11y
 sleep 2
 
 # Activate Basic from the factory-seeded template list.
-e2e_scroll_to_text "Proofreading"
-e2e_wait_text "New template" 10
-e2e_screenshot 01-proofread-card
 e2e_scroll_to_text "Template Basic"
+e2e_screenshot 01-proofread-card
 e2e_tap_text "Template Basic"
 sleep 2
 assert_active "basic" "tapping the Basic row"
@@ -210,7 +208,6 @@ e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Keyboard Dictate" 20
 enable_a11y
 sleep 2
-e2e_scroll_to_text "Proofreading"
 e2e_scroll_to_text "Template Off"
 e2e_tap_text "Template Off"
 sleep 2
