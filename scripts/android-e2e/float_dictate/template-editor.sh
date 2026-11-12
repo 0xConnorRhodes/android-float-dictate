@@ -85,6 +85,36 @@ replace_field() { # DESC LENGTH TEXT
 adb_e shell "run-as $PKG rm -f shared_prefs/templates.xml" >/dev/null 2>&1 || true
 adb_e shell am force-stop "$PKG"
 
+# Failed earlier runs may have left E2E* docs in CouchDB; the app would pull
+# them back into the fresh cache and the assertions would count phantoms.
+couch_cleanup() {
+FORGE_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+python3 - "$FORGE_ROOT" <<'PY' || true
+import base64, json, pathlib, subprocess, sys, urllib.request
+forge = pathlib.Path(sys.argv[1])
+password = subprocess.check_output(
+    text=True, stderr=subprocess.DEVNULL,
+).strip()
+# Cloudflare bans the default python UA (error 1010); send the app's own.
+auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+headers = {"Authorization": auth, "User-Agent": "KeyboardDictate-e2e/1"}
+base = "https://couch.example.com/float-dictate-templates"
+
+def req(path, method="GET"):
+    r = urllib.request.Request(base + path, method=method, headers=headers)
+    with urllib.request.urlopen(r, timeout=30) as resp:
+        return json.loads(resp.read().decode())
+
+rows = req("/_all_docs?include_docs=true").get("rows", [])
+for row in rows:
+    doc = row.get("doc") or {}
+    if doc.get("name", "").startswith("E2E"):
+        req(f"/{row['id']}?rev={row['value']['rev']}", method="DELETE")
+        print(f"removed e2e doc {row['id']}")
+PY
+}
+couch_cleanup
+
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Keyboard Dictate" 30
 sleep 2
@@ -152,30 +182,4 @@ e2e_screenshot 10-off-restored
 
 # Best-effort: remove this scenario's docs from CouchDB so the synced
 # library does not accumulate test templates on other phones.
-FORGE_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
-python3 - "$FORGE_ROOT" <<'PY' || true
-import base64, json, pathlib, subprocess, sys, urllib.request
-forge = pathlib.Path(sys.argv[1])
-password = subprocess.check_output(
-    text=True, stderr=subprocess.DEVNULL,
-).strip()
-auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
-base = "https://couch.example.com/float-dictate-templates"
-
-def req(path, method="GET", body=None):
-    r = urllib.request.Request(base + path, method=method,
-                               headers={"Authorization": auth})
-    if body is not None:
-        r = urllib.request.Request(base + path, method=method,
-                                   headers={"Authorization": auth},
-                                   data=json.dumps(body).encode())
-    with urllib.request.urlopen(r, timeout=30) as resp:
-        return json.loads(resp.read().decode())
-
-rows = req("/_all_docs?include_docs=true").get("rows", [])
-for row in rows:
-    doc = row.get("doc") or {}
-    if doc.get("name", "").startswith("E2E"):
-        req(f"/{row['id']}?rev={row['value']['rev']}", method="DELETE")
-        print(f"removed e2e doc {row['id']}")
-PY
+couch_cleanup
