@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -161,13 +163,18 @@ object Templates {
 
     /**
      * Push dirty state, then pull. Fire-and-forget; every failure is logged
-     * and leaves the local cache authoritative.
+     * and leaves the local cache authoritative. Syncs are serialized: each
+     * mutation kicks one, and two overlapping syncs (slow pulls over the
+     * emulator NAT) used to interleave pushes and publish stale merges that
+     * reverted a rename to an earlier pushed name.
      */
     fun sync(context: Context) {
         val appContext = context.applicationContext
         scope.launch {
-            runCatching { syncOnce(appContext) }.onFailure {
-                Log.w(TAG, "template sync: ${it.message}")
+            syncMutex.withLock {
+                runCatching { syncOnce(appContext) }.onFailure {
+                    Log.w(TAG, "template sync: ${it.message}")
+                }
             }
             refresh(appContext)
         }
@@ -343,6 +350,7 @@ object Templates {
     fun templateFromDoc(doc: JSONObject): Template? {
         val id = doc.optString("_id")
         if (id.isEmpty() || id == SETTINGS_DOC_ID) return null
+        if (doc.optBoolean("_deleted")) return null // CouchDB tombstone
         return Template(
             id = id,
             name = doc.optString("name"),
@@ -405,4 +413,5 @@ object Templates {
     private const val KEY_ACTIVE = "active_id"
     private const val KEY_ACTIVE_DIRTY = "active_dirty"
     private const val KEY_DELETES = "pending_deletes"
+    private val syncMutex = Mutex()
 }

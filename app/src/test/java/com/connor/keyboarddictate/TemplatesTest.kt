@@ -104,6 +104,15 @@ class TemplatesTest {
     }
 
     @Test
+    fun deletedTombstoneIsNotATemplate() {
+        val tombstone = org.json.JSONObject()
+            .put("_id", "template:x")
+            .put("_rev", "3-def")
+            .put("_deleted", true)
+        assertEquals(null, Templates.templateFromDoc(tombstone))
+    }
+
+    @Test
     fun cacheJsonRoundTripKeepsDirtyFlag() {
         val json = Templates.templateToJson(t("a", "u", dirty = true)).toString()
         val arr = JSONArray().put(org.json.JSONObject(json))
