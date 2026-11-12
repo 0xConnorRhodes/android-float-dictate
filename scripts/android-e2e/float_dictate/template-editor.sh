@@ -58,21 +58,29 @@ close_ime() {
     exit 1
   fi
 }
-# Focus a text field by its content-desc, drop the IME it raises (so later
-# taps are not eaten by the keyboard), then type into the focused field.
-focus_and_type() { # DESC TEXT
+# Focus a field by content-desc, type into it, THEN close the IME. Typing
+# via `input text` injects events into the focused field and never needs the
+# IME, and on this emulator the IME can raise SECONDS after the tap (slow
+# a11y/network churn delays the showSoftInput request); so closing before
+# typing raced the raise, left the keyboard up, and the next tap (Save) hit
+# a Gboard key instead of the button. close_ime's poll-verify loop after
+# typing catches even a late raise.
+tap_and_type() { # DESC TEXT
   e2e_tap_text "$1"
-  close_ime
+  sleep 0.5
   adb_e shell input text "$2"
+  close_ime
 }
-# Type TEXT over whatever DESC holds: focus, close the IME, clear with DELs, retype.
+# Type TEXT over whatever DESC holds: focus, clear with DELs, retype, close
+# the IME (it may have raised late), and verify the text landed.
 replace_field() { # DESC LENGTH TEXT
   local dels="" i
   for i in $(seq 1 "$2"); do dels="$dels 67"; done
   e2e_tap_text "$1"
-  close_ime
+  sleep 0.5
   adb_e shell input keyevent $dels
   adb_e shell input text "$3"
+  close_ime
   sleep 1
   local want="${3//%s/ }"   # input text's %s is a space
   if ! e2e_text_on_screen "$want"; then
@@ -80,6 +88,19 @@ replace_field() { # DESC LENGTH TEXT
     e2e_dump | grep -o 'text="[^"]*"' | head >&2 || true
     exit 1
   fi
+}
+# Tap an editor-dialog button and wait for the dialog to actually close.
+# A tap stolen by a late-raising IME leaves the dialog open; retry twice
+# before failing loudly. "Template name" only exists while the dialog is up.
+close_dialog_by() { # BUTTON_TEXT
+  local i
+  for i in 1 2 3; do
+    e2e_tap_text "$1"
+    sleep 2
+    if ! e2e_text_on_screen "Template name"; then return 0; fi
+  done
+  echo "dialog did not close after tapping $1" >&2
+  exit 1
 }
 
 adb_e shell "run-as $PKG rm -f shared_prefs/templates.xml" >/dev/null 2>&1 || true
@@ -125,10 +146,10 @@ e2e_screenshot 01-card
 e2e_tap_text "New template"
 e2e_wait_text "Template name" 10
 e2e_screenshot 02-editor-new
-focus_and_type "Template name" "E2E%sTemp"
-focus_and_type "Template prompt" "Fix%sup%se2e%stext."
+tap_and_type "Template name" "E2E%sTemp"
+tap_and_type "Template prompt" "Fix%sup%se2e%stext."
 e2e_screenshot 03-editor-filled
-e2e_tap_text "Save"
+close_dialog_by "Save"
 e2e_scroll_to_text "E2E Temp" 8
 assert_cache_has "E2E Temp"
 e2e_screenshot 04-created
@@ -138,7 +159,7 @@ e2e_tap_text "Edit E2E Temp"
 e2e_wait_text "Template name" 10
 replace_field "Template name" 12 "E2E%sRenamed"
 e2e_screenshot 05-renamed-dialog
-e2e_tap_text "Save"
+close_dialog_by "Save"
 e2e_scroll_to_text "E2E Renamed" 8
 assert_cache_has "E2E Renamed"
 e2e_screenshot 06-renamed
@@ -147,13 +168,13 @@ e2e_screenshot 06-renamed
 e2e_tap_text "Edit E2E Renamed"
 e2e_wait_text "Duplicate" 10
 e2e_screenshot 07-duplicate-dialog
-e2e_tap_text "Duplicate"
+close_dialog_by "Duplicate"
 e2e_scroll_to_text "E2E Renamed copy" 8
 assert_cache_has "E2E Renamed copy"
 e2e_screenshot 08-duplicated
 e2e_tap_text "Edit E2E Renamed copy"
 e2e_wait_text "Template name" 10
-e2e_tap_text "Delete"
+close_dialog_by "Delete"
 sleep 1
 e2e_scroll_to_text "Templates and the selection sync" 8
 if e2e_text_on_screen "E2E Renamed copy"; then
