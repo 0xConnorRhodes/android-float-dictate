@@ -135,7 +135,13 @@ object Templates {
     }
 
     private fun upsert(context: Context, template: Template, id: String) {
-        val stamped = template.copy(id = id, updatedAt = now(), dirty = true)
+        // Carry the latest known rev: the caller's snapshot may predate this
+        // device's own push of the create (a rename dialog opened before the
+        // create-sync wrote the rev back). Without it, the update PUT hits a
+        // 409 with rev==null and the conflict path would adopt the stale
+        // remote body over the user's edit.
+        val knownRev = cached(context).firstOrNull { it.id == id }?.rev
+        val stamped = template.copy(id = id, updatedAt = now(), dirty = true, rev = template.rev ?: knownRev)
         val existing = cached(context)
         val next = if (existing.any { it.id == id }) {
             existing.map { if (it.id == id) stamped else it }
