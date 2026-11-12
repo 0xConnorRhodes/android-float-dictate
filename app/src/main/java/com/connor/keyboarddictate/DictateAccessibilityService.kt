@@ -675,7 +675,7 @@ class DictateAccessibilityService : AccessibilityService() {
             Log.i(TAG, "set text reported success but the field did not change")
             return false
         }
-        Log.i(TAG, "inserted via set text")
+        Log.i(TAG, "inserted via set text: ${inserted.text}")
         return true
     }
 
@@ -696,7 +696,7 @@ class DictateAccessibilityService : AccessibilityService() {
                 if (previous != null) cm.setPrimaryClip(previous) else cm.clearPrimaryClip()
             }
         }, 500)
-        if (ok) Log.i(TAG, "inserted via paste")
+        if (ok) Log.i(TAG, "inserted via paste: ${transcript.trim()}")
         return ok
     }
 

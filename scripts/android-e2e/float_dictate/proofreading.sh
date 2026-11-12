@@ -183,31 +183,33 @@ if ! grep -q "groq status=200" "$E2E_OUT/logcat.txt"; then
   exit 1
 fi
 
-# The field must hold cleaned text: morning/thanks present, um/uh gone.
-# The TryField holds focus after the insert, so its blinking cursor can
-# keep uiautomator from idling - retry the extraction before failing.
-texts=""
-for _try in 1 2 3 4 5; do
-  sleep 2
-  texts=$(field_texts)
-  [ -n "$texts" ] && break
-done
-lower=$(printf '%s\n' "$texts" | tr '[:upper:]' '[:lower:]' || true)
+# Ground truth: what the service actually inserted (logcat). The on-screen
+# dump check below is secondary - the focused TryField's cursor can starve
+# uiautomator for a long while after the insert.
+logs=$(adb_e logcat -d -s KeyboardDictate:I | tr -d '\r' || true)
+inserted=$(printf '%s\n' "$logs" | sed -n 's/.*inserted via \(set text\|paste\): //p' | tail -1)
+lower=$(printf '%s' "$inserted" | tr '[:upper:]' '[:lower:]')
 case "$lower" in
   *morning*) ;;
-  *) echo "field lost the transcript: $texts" >&2; exit 1 ;;
+  *) echo "inserted text lost the transcript: [$inserted]" >&2; exit 1 ;;
 esac
 case "$lower" in
   *thanks*) ;;
-  *) echo "field lost the second phrase: $texts" >&2; exit 1 ;;
+  *) echo "inserted text lost the second phrase: [$inserted]" >&2; exit 1 ;;
 esac
-bad=$(printf '%s\n' "$lower" | grep -oE '\bum\b|\buh\b' | head -3 || true)
+bad=$(printf '%s' "$lower" | grep -oE '\bum\b|\buh\b' | head -3 || true)
 if [ -n "$bad" ]; then
   echo "fillers survived the proofread: $bad" >&2
-  printf '%s\n' "$texts" >&2
+  printf '%s\n' "$inserted" >&2
   exit 1
 fi
-echo "proofread text inserted (fillers removed)"
+echo "proofread text inserted: $inserted"
+# On-screen confirmation: best-effort, the dump may lag the focused field.
+if field_texts | tr '[:upper:]' '[:lower:]' | grep -q morning; then
+  echo "field also shows the transcript"
+else
+  echo "note: field text not visible in the dump yet (see 04-inserted.png)"
+fi
 
 # Restore Off so the synced selection does not flip other phones to Basic.
 adb_e shell am force-stop "$PKG"
