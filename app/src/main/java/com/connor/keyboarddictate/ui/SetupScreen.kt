@@ -515,24 +515,28 @@ private fun TemplateEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (template != null) {
-                        if (!isBasic) {
-                            TextButton(onClick = {
-                                Templates.deleteTemplate(context, template.id)
-                                onDismiss()
-                            }) { Text("Delete") }
-                            TextButton(onClick = {
-                                Templates.duplicate(context, template.id)
-                                onDismiss()
-                            }) { Text("Duplicate") }
-                        } else {
-                            TextButton(onClick = {
-                                Templates.restoreBasic(context)
-                                name = Templates.BASIC_NAME
-                                prompt = Templates.BASIC_PROMPT
-                            }) { Text("Restore factory") }
-                        }
+                    if (template != null && !isBasic) {
+                        TextButton(onClick = {
+                            Templates.deleteTemplate(context, template.id)
+                            onDismiss()
+                        }) { Text("Delete") }
+                        TextButton(onClick = {
+                            Templates.duplicate(context, template.id)
+                            onDismiss()
+                        }) { Text("Duplicate") }
                     }
+                    if (isBasic) {
+                        TextButton(onClick = {
+                            Templates.restoreBasic(context)
+                            name = Templates.BASIC_NAME
+                            prompt = Templates.BASIC_PROMPT
+                        }) { Text("Restore factory") }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     Button(

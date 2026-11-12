@@ -32,19 +32,30 @@ assert_cache_has() {
     exit 1
   fi
 }
-# Close the IME if it is up. Poll for it first: the animation lags the tap
-# that raised it, and an early check skips the BACK and leaves the keyboard
-# covering the dialog (which squishes the button row and keeps uiautomator
-# from idling on the focused field).
+# Close the IME if it is up. Ground truth is the ime INSET in dumpsys
+# window (type=ime ... visible=true); mInputShown in dumpsys input_method
+# lags and flaps during the raise animation, so a check based on it skips
+# the BACK and leaves the keyboard covering the dialog, where it eats the
+# next tap (it typed "o" into a field once) and keeps uiautomator from
+# idling. A BACK with no IME up would dismiss the dialog instead, so poll
+# before each BACK, verify it actually closed, and fail loudly otherwise.
+ime_up() {
+  adb_e shell dumpsys window | tr -d '\r' | grep -qE 'type=ime .*visible=true'
+}
 close_ime() {
-  local i
-  for i in 1 2 3 4 5; do
-    if adb_e shell dumpsys input_method | tr -d '\r' | grep -q mInputShown=true; then break; fi
-    sleep 1
-  done
-  if adb_e shell dumpsys input_method | tr -d '\r' | grep -q mInputShown=true; then
+  local attempt i
+  for attempt in 1 2 3; do
+    for i in 1 2 3 4 5 6; do
+      if ime_up; then break; fi
+      sleep 1
+    done
+    if ! ime_up; then return 0; fi
     adb_e shell input keyevent 4
-    sleep 1
+    sleep 1.5
+  done
+  if ime_up; then
+    echo "IME refused to close" >&2
+    exit 1
   fi
 }
 # Focus a text field by its content-desc, drop the IME it raises (so later
@@ -63,6 +74,12 @@ replace_field() { # DESC LENGTH TEXT
   adb_e shell input keyevent $dels
   adb_e shell input text "$3"
   sleep 1
+  local want="${3//%s/ }"   # input text's %s is a space
+  if ! e2e_text_on_screen "$want"; then
+    echo "typed text did not land in the field: $want" >&2
+    e2e_dump | grep -o 'text="[^"]*"' | head >&2 || true
+    exit 1
+  fi
 }
 
 adb_e shell "run-as $PKG rm -f shared_prefs/templates.xml" >/dev/null 2>&1 || true
