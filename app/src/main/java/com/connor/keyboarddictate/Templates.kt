@@ -72,7 +72,7 @@ object Templates {
     data class State(val templates: List<Template>, val activeId: String)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val _state = MutableStateFlow(State(emptyList(), OFF_ID))
+    private val _state = MutableStateFlow(State(emptyList(), BASIC_ID))
     val state: StateFlow<State> = _state.asStateFlow()
 
     // -- reads (cache only, never the network) ------------------------------
@@ -84,8 +84,18 @@ object Templates {
     }
 
     /** Active template id, corrected to a real template when the stored one is gone. */
+    /** active_template_id from a settings doc, or null when the selection is
+     *  unset (doc absent, key missing, or blank). Visible for tests. */
+    internal fun settingsActiveId(doc: JSONObject?): String? =
+        doc?.takeIf { it.has("active_template_id") }
+            ?.optString("active_template_id")
+            ?.ifBlank { null }
+
+    /** Active template id. Nothing stored (fresh install, empty store) means
+     *  proofreading defaults to Basic; only an explicit Off is stored as
+     *  "off" and persists. */
     fun activeId(context: Context): String =
-        resolveActive(prefs(context).getString(KEY_ACTIVE, null) ?: OFF_ID, cached(context))
+        resolveActive(prefs(context).getString(KEY_ACTIVE, null) ?: BASIC_ID, cached(context))
 
     /** System prompt of the active template, or null (Off, or blank prompt) = no proofread. */
     fun activePrompt(context: Context): String? {
@@ -218,17 +228,19 @@ object Templates {
         writeCache(context, merged)
 
         // Adopt the synced selection unless a local change is still pending.
+        // A settings doc without active_template_id (or no doc at all) means
+        // the selection is unset: leave the local default (Basic) in place.
         if (!prefs.getBoolean(KEY_ACTIVE_DIRTY, false)) {
             val settingsDoc = remote.firstOrNull { it.optString("_id") == SETTINGS_DOC_ID }
-            if (settingsDoc != null) {
-                val remoteActive = settingsDoc.optString("active_template_id", OFF_ID)
-                val local = prefs.getString(KEY_ACTIVE, null) ?: OFF_ID
+            val remoteActive = settingsActiveId(settingsDoc)
+            if (remoteActive != null) {
+                val local = prefs.getString(KEY_ACTIVE, null) ?: BASIC_ID
                 if (remoteActive != local) {
                     prefs.edit().putString(KEY_ACTIVE, remoteActive).apply()
                 }
             }
         }
-        val active = prefs.getString(KEY_ACTIVE, null) ?: OFF_ID
+        val active = prefs.getString(KEY_ACTIVE, null) ?: BASIC_ID
         val resolved = resolveActive(active, merged)
         if (resolved != active) {
             // The synced selection pointed at a deleted template: fall back to
@@ -310,7 +322,7 @@ object Templates {
 
     private suspend fun pushActive(context: Context, prefs: SharedPreferences, couch: Couch) {
         if (!prefs.getBoolean(KEY_ACTIVE_DIRTY, false)) return
-        val active = prefs.getString(KEY_ACTIVE, null) ?: OFF_ID
+        val active = prefs.getString(KEY_ACTIVE, null) ?: BASIC_ID
         var tries = 0
         while (tries < MAX_RETRIES) {
             tries++
@@ -381,7 +393,7 @@ object Templates {
     private fun seed(prefs: SharedPreferences) {
         prefs.edit()
             .putString(KEY_CACHE, JSONArray().put(templateToJson(basicTemplate())).toString())
-            .putString(KEY_ACTIVE, prefs.getString(KEY_ACTIVE, null) ?: OFF_ID)
+            .putString(KEY_ACTIVE, prefs.getString(KEY_ACTIVE, null) ?: BASIC_ID)
             .putString(KEY_DELETES, "[]")
             .apply()
     }

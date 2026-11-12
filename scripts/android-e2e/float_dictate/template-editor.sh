@@ -201,7 +201,7 @@ if cache_has "E2E Renamed copy"; then
 fi
 e2e_screenshot 09-after-delete
 
-# Select the renamed template, then restore Off.
+# Select the renamed template, then restore the shipped default (Basic).
 e2e_scroll_to_text "Template E2E Renamed"
 e2e_tap_text "Template E2E Renamed"
 sleep 2
@@ -211,10 +211,11 @@ case "$got" in
   *) echo "active template is ${got:-missing}, want a template:<id> (selecting E2E Renamed)" >&2; exit 1 ;;
 esac
 e2e_screenshot 09-selected
-e2e_tap_text "Off"
+e2e_scroll_to_text "Template Basic"
+e2e_tap_text "Template Basic"
 sleep 2
-assert_active "off" "restoring Off"
-e2e_screenshot 10-off-restored
+assert_active "basic" "restoring the default"
+e2e_screenshot 10-basic-restored
 # Leave the app stopped: the page is scrolled to the proofreading card and
 # the next scenario in the suite reuses the running instance, whose scroll
 # helper only hunts downward.

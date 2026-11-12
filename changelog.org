@@ -13,12 +13,13 @@ the cleanup call fails, times out, or comes back truncated, the raw
 transcript is inserted instead - a dictation is never lost.
 
 What the cleanup does is defined by templates: a name plus the
-instruction prompt sent with every dictation. The setup screen has a
-Proofreading card with the template picker (Off plus one row per
-template), a full editor (create, edit, duplicate, delete), and the
-proofread model and endpoint fields. Off inserts the raw transcript, and
-is the default. The built-in Basic template covers the standard cleanup
-and can be restored to its factory wording.
+instruction prompt sent with every dictation. Proofreading is on by
+default with the built-in Basic template (filler words, false starts,
+stutters, punctuation, capitalization, light grammar; restorable to its
+factory wording). The setup screen has a Proofreading card with the
+template picker (Off plus one row per template), a full editor (create,
+edit, duplicate, delete), and the proofread model and endpoint fields.
+Off inserts the raw transcript.
 
 Templates and the selected template live in CouchDB
 (=float-dictate-templates=), so they survive reinstalls and follow you to

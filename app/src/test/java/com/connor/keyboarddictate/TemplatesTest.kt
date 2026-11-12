@@ -99,6 +99,25 @@ class TemplatesTest {
     }
 
     @Test
+    fun settingsActiveIdReadsExplicitSelectionOnly() {
+        assertEquals(
+            "basic",
+            Templates.settingsActiveId(org.json.JSONObject().put("active_template_id", "basic")),
+        )
+        assertEquals(
+            Templates.OFF_ID,
+            Templates.settingsActiveId(org.json.JSONObject().put("active_template_id", "off")),
+        )
+        // No key (or blank) means the selection is unset, not off.
+        assertEquals(null, Templates.settingsActiveId(org.json.JSONObject()))
+        assertEquals(
+            null,
+            Templates.settingsActiveId(org.json.JSONObject().put("active_template_id", "  ")),
+        )
+        assertEquals(null, Templates.settingsActiveId(null))
+    }
+
+    @Test
     fun settingsDocIsNotATemplate() {
         assertEquals(null, Templates.templateFromDoc(org.json.JSONObject().put("_id", "settings")))
     }

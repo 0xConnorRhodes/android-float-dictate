@@ -211,17 +211,10 @@ else
   echo "note: field text not visible in the dump yet (see 04-inserted.png)"
 fi
 
-# Restore Off so the synced selection does not flip other phones to Basic.
-adb_e shell am force-stop "$PKG"
-e2e_launch "$PKG/.MainActivity"
-e2e_wait_text "Keyboard Dictate" 20
-enable_a11y
-sleep 2
-e2e_scroll_to_text "Template Off"
-e2e_tap_text "Template Off"
-sleep 2
-assert_active "off" "restoring Off"
-e2e_screenshot 05-off-restored
+# Basic is the shipped default and was selected above; leave it as the
+# ending state so the synced selection stays on the default.
+assert_active "basic" "default ending state"
+e2e_screenshot 05-basic-active
 # Leave the app stopped: the page is scrolled to the proofreading card and
 # the next scenario in the suite reuses the running instance, whose scroll
 # helper only hunts downward.

@@ -356,7 +356,8 @@ private fun ProofreadingCard(ink: Color, fieldColors: androidx.compose.material3
             Text("Proofreading", style = MaterialTheme.typography.titleMedium, color = ink)
             Text(
                 "After transcription, a Groq chat model cleans the text up " +
-                    "following the selected template. Off inserts the raw transcript.",
+                    "following the selected template. Proofreading is on by " +
+                    "default with Basic; Off inserts the raw transcript.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
