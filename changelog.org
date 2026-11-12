@@ -2,6 +2,29 @@
 
 User-facing changes to the keyboard_dictate Android app. Newest first.
 
+* Dictations are proofread by an LLM, with templates that sync across phones
+<2026-11-12 Wed>
+
+After Groq turns your speech into text, a Groq chat model (default
+=openai/gpt-oss-20b=) now cleans the text up before it lands in the
+field: filler words, false starts, stutters, punctuation,
+capitalization, light grammar. Only the cleaned text is inserted, and if
+the cleanup call fails, times out, or comes back truncated, the raw
+transcript is inserted instead - a dictation is never lost.
+
+What the cleanup does is defined by templates: a name plus the
+instruction prompt sent with every dictation. The setup screen has a
+Proofreading card with the template picker (Off plus one row per
+template), a full editor (create, edit, duplicate, delete), and the
+proofread model and endpoint fields. Off inserts the raw transcript, and
+is the default. The built-in Basic template covers the standard cleanup
+and can be restored to its factory wording.
+
+Templates and the selected template live in CouchDB
+(=float-dictate-templates=), so they survive reinstalls and follow you to
+your other phones; the phone keeps a local copy so dictation works with
+no network.
+
 * Button appearance: smaller sizes, colors, transparency
 <2026-11-10 Tue>
 
