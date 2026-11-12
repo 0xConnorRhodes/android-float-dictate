@@ -32,10 +32,11 @@ assert_cache_has() {
     exit 1
   fi
 }
-# Focus a text field by its content-desc, drop the IME it raises (so later
-# taps are not eaten by the keyboard), then type into the focused field.
-focus_and_type() { # DESC TEXT
-  e2e_tap_text "$1"
+# Close the IME if it is up. Poll for it first: the animation lags the tap
+# that raised it, and an early check skips the BACK and leaves the keyboard
+# covering the dialog (which squishes the button row and keeps uiautomator
+# from idling on the focused field).
+close_ime() {
   local i
   for i in 1 2 3 4 5; do
     if adb_e shell dumpsys input_method | tr -d '\r' | grep -q mInputShown=true; then break; fi
@@ -45,6 +46,12 @@ focus_and_type() { # DESC TEXT
     adb_e shell input keyevent 4
     sleep 1
   fi
+}
+# Focus a text field by its content-desc, drop the IME it raises (so later
+# taps are not eaten by the keyboard), then type into the focused field.
+focus_and_type() { # DESC TEXT
+  e2e_tap_text "$1"
+  close_ime
   adb_e shell input text "$2"
 }
 # Type TEXT over whatever DESC holds: focus, close the IME, clear with DELs, retype.
@@ -52,13 +59,10 @@ replace_field() { # DESC LENGTH TEXT
   local dels="" i
   for i in $(seq 1 "$2"); do dels="$dels 67"; done
   e2e_tap_text "$1"
-  sleep 1
-  if adb_e shell dumpsys input_method | tr -d '\r' | grep -q mInputShown=true; then
-    adb_e shell input keyevent 4
-    sleep 1
-  fi
+  close_ime
   adb_e shell input keyevent $dels
   adb_e shell input text "$3"
+  sleep 1
 }
 
 adb_e shell "run-as $PKG rm -f shared_prefs/templates.xml" >/dev/null 2>&1 || true
