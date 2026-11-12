@@ -189,13 +189,10 @@ assert_title_below_status
 
 # --- API key field scrolls above the keyboard ---
 enable_a11y
-# The size card lengthened the page; fling from the left so the slider
-# does not eat the gesture, then settle the label in view.
-for _ in 1 2 3 4 5 6; do
-  adb_e shell input swipe 80 1900 80 400 280
-  sleep 0.25
-done
-scroll_label_on_screen "Groq API key"
+# The size card lengthened the page. Fixed start points get claimed by the
+# appearance card's sliders once the page is scrolled (a drag starting on a
+# slider scrolls nothing), so use the cycling lib.sh primitive.
+e2e_scroll_to_text "Groq API key"
 e2e_tap_text "Groq API key"
 shown=0
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
