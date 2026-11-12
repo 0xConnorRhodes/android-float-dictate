@@ -80,6 +80,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -226,11 +227,23 @@ fun SetupScreen() {
             }
             TabRow(selectedTabIndex = pagerState.currentPage) {
                 listOf("Setup", "Dictation", "Proofreading", "Button").forEachIndexed { i, label ->
+                    // Content overload: the text-slot overload constrains the
+                    // label's width and ellipsizes "Proofreading" at phone width.
                     Tab(
                         selected = pagerState.currentPage == i,
                         onClick = { pagerScope.launch { pagerState.animateScrollToPage(i) } },
-                        text = { Text(label) },
-                    )
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                label,
+                                maxLines = 1,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        }
+                    }
                 }
             }
             // Pages swipe horizontally; the pager is the single source of truth
