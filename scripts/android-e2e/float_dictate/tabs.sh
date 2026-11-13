@@ -22,6 +22,15 @@ e2e_assert_text "Show keyboard"
 e2e_assert_text "Open accessibility settings"
 e2e_screenshot 01-setup-tab
 
+# Pager swipes scale to the display: fixed fold-width coordinates go
+# off-screen when folded (cover is 1080px) and the system reads the
+# off-screen gesture as back, finishing the activity.
+size=$(adb_e shell wm size | tr -d '\r' | tail -1)
+W=$(printf '%s' "$size" | sed -nE 's/^[^0-9]*([0-9]+)x.*/\1/p')
+W=${W:-1080}
+SX1=$(( W * 4 / 5 ))
+SX2=$(( W / 5 ))
+
 # Tab tap: Dictation.
 e2e_tap_text "Dictation"
 e2e_wait_text "Groq API key" 10
@@ -35,7 +44,7 @@ fi
 e2e_screenshot 02-dictation-tab
 
 # Swipe left twice: Dictation -> Proofreading -> Button.
-adb_e shell input swipe 1600 1200 400 1200 250
+adb_e shell input swipe $SX1 1200 $SX2 1200 250
 e2e_wait_text "New template" 15
 e2e_assert_text "Proofread model"
 e2e_assert_text "Proofread endpoint"
@@ -45,7 +54,7 @@ if e2e_text_on_screen "Groq API key"; then
 fi
 e2e_screenshot 03-proofreading-tab
 
-adb_e shell input swipe 1600 1200 400 1200 250
+adb_e shell input swipe $SX1 1200 $SX2 1200 250
 e2e_wait_text "Button appearance" 20
 e2e_assert_text "Button size"
 e2e_assert_text "Transparency"
@@ -53,7 +62,7 @@ e2e_screenshot 04-button-tab
 
 # Swipe right: back to Proofreading. Higher up the page - a swipe across
 # the Button tab's sliders gets claimed by the slider instead of the pager.
-adb_e shell input swipe 400 650 1600 650 250
+adb_e shell input swipe $SX2 650 $SX1 650 250
 e2e_wait_text "New template" 20
 
 # Tab label jump: straight back to Setup.
