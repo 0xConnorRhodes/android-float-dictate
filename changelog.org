@@ -2,6 +2,19 @@
 
 User-facing changes to the keyboard_dictate Android app. Newest first.
 
+* Settings screen is tabbed: Setup, Dictation, Proofreading, Button
+<2026-11-12 Wed>
+
+The settings screen grew into one long page as features landed; it is
+now a fixed header (name, accessibility and microphone status) plus four
+swipeable tabs. Setup has the try field and the permission and
+accessibility buttons; Dictation has the API key, model, and endpoint;
+Proofreading has the template picker, editor, and proofread model and
+endpoint; Button has the mic's appearance controls. Everything still
+saves as you type, values survive swiping between tabs, and a focused
+field still scrolls clear of the keyboard. The mic button, recording,
+and dictation are unchanged.
+
 * Dictations are proofread by an LLM, with templates that sync across phones
 <2026-11-12 Wed>
 
