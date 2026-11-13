@@ -94,11 +94,16 @@ object SilenceTrim {
         val sorted = windowDb.clone()
         sorted.sort()
         val maxDb = sorted[sorted.size - 1]
-        val p10 = sorted[(sorted.size * 10) / 100]
-        val floor = minOf(p10, sorted[0] + 6f)
+        // Noise floor: the quietest decile of windows. Room tone dominates it
+        // in any recording that has a leading or trailing lull, and speech
+        // closures keep it honest otherwise. (The absolute minimum is not a
+        // floor; a window of digital near-silence reads far below the real
+        // noise floor and would open the floodgates.)
+        val floor = sorted[(sorted.size * 10) / 100]
         // Threshold = the quieter of "near the loudest speech" and "clear of
-        // the noise floor". Both bounds only ever widen what is kept, so the
-        // failure direction is conservative: trim less, never clip speech.
+        // the noise floor". The peak-relative bound keeps soft word endings
+        // voiced even when the floor estimate is high, so the failure
+        // direction is conservative: trim less, never clip speech.
         val threshold = minOf(maxDb - SPAN_DB, floor + SNR_DB)
         var first = -1
         var last = -1
