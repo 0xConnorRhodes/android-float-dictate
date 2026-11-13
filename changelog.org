@@ -2,6 +2,29 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
+* Doubled dictations now collapse to a single copy
+<2026-11-13 Fri>
+
+Whisper sometimes returned the whole dictation twice in one transcript,
+ending with a stray "Thank you." When the second half of a transcript is
+a copy of the first (even with different capitalization or punctuation),
+the app now keeps one copy before proofreading. Repeating the same
+sentence back to back is collapsed too. Text that merely repeats a
+phrase somewhere in the middle is left alone, and a transcript that
+genuinely ends in "Thank you." passes through untouched.
+
+* Dead air at the end of a dictation is trimmed off before upload
+<2026-11-13 Fri>
+
+The silence after you stop talking is what Whisper turns into phantom
+text - the trailing "Thank you." and doubled output both came from it.
+Recordings now have leading and trailing silence trimmed off before the
+upload, keeping a 150ms pad so word endings are not clipped. The audio
+is not re-encoded: the analysis decodes the recording once to measure
+loudness, then only the frames containing speech are repackaged. That
+makes the upload smaller and transcription faster, and the trim itself
+takes milliseconds.
+
 * A failed insertion now keeps the text on the clipboard
 <2026-11-12 Thu>
 

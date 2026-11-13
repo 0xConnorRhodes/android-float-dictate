@@ -516,22 +516,31 @@ class DictateAccessibilityService : AccessibilityService() {
         scope.launch {
             val store = SettingsStore(this@DictateAccessibilityService)
             val result = withContext(Dispatchers.IO) {
-                runCatching { GroqClient.transcribe(upload, store.get()) }
-                    .map { raw ->
-                        // Insertion waits for the proofread; the button stays in
-                        // the TRANSCRIBING phase through this. Proofreader never
-                        // throws; it returns the raw transcript on any failure.
-                        if (raw.isBlank()) raw
-                        else {
-                            Proofreader.clean(
-                                raw,
-                                Templates.activePrompt(this@DictateAccessibilityService),
-                                store.proofreadModel(),
-                                store.proofreadEndpoint(),
-                                store.get().apiKey,
-                            )
+                // Dangling silence is what Whisper turns into doubled output
+                // and a trailing "Thank you."; trim it before upload. The
+                // upload file stays untouched on any failure (see
+                // trimForUpload), so this can only make things faster.
+                val toSend = trimForUpload(upload)
+                try {
+                    runCatching { GroqClient.transcribe(toSend, store.get()) }
+                        .map { raw ->
+                            // Insertion waits for the proofread; the button stays in
+                            // the TRANSCRIBING phase through this. Proofreader never
+                            // throws; it returns the raw transcript on any failure.
+                            if (raw.isBlank()) raw
+                            else {
+                                Proofreader.clean(
+                                    TranscriptDedupe.collapse(raw),
+                                    Templates.activePrompt(this@DictateAccessibilityService),
+                                    store.proofreadModel(),
+                                    store.proofreadEndpoint(),
+                                    store.get().apiKey,
+                                )
+                            }
                         }
-                    }
+                } finally {
+                    if (toSend !== upload) toSend.delete()
+                }
             }
             result.fold(
                 onSuccess = { text ->
@@ -561,6 +570,21 @@ class DictateAccessibilityService : AccessibilityService() {
         }
         Log.i(TAG, "groq source=mic")
         return recorded?.takeIf { it.isFile && it.length() > 0L }
+    }
+
+    /**
+     * m4a uploads get dangling silence trimmed off first (mic recordings are
+     * always m4a; so is the e2e AAC fixture; the WAV fixtures e2e makes are
+     * PCM and cannot be re-muxed, so they pass through). Returns the original
+     * file whenever trimming cannot run or finds nothing to remove.
+     */
+    private fun trimForUpload(upload: File): File {
+        if (!upload.name.endsWith(".m4a")) return upload
+        val trimmed = File(cacheDir, "dictate-trimmed.m4a")
+        return if (SilenceTrim.trim(upload, trimmed)) trimmed else {
+            trimmed.delete()
+            upload
+        }
     }
 
     /**
