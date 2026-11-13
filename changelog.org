@@ -2,6 +2,17 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
+* A failed insertion now keeps the text on the clipboard
+<2026-11-12 Thu>
+
+Every so often the app could not put the dictated text into the field
+you were typing in, said so, and the dictation was gone - it had to be
+spoken all over again. Now when that happens, the text that was about
+to be inserted is copied to the clipboard instead, and the notice says
+so ("Couldn't insert text into this field; copied to clipboard").
+Long-press the field and pick Paste to drop it in. A successful
+dictation never touches the clipboard.
+
 * Renamed to Float Dictate; recording now pauses other audio instead of ducking it
 <2026-11-12 Thu>
 

@@ -538,8 +538,8 @@ class DictateAccessibilityService : AccessibilityService() {
                     Log.i(TAG, "groq status=200 chars=${text.length}")
                     if (text.isBlank()) {
                         toast("No speech heard")
-                    } else if (!insertTranscript(text)) {
-                        toast("Couldn't insert text into this field")
+                    } else {
+                        onInsertResult(inserted = insertTranscript(text), transcript = text)
                     }
                 },
                 onFailure = { e ->
@@ -561,6 +561,17 @@ class DictateAccessibilityService : AccessibilityService() {
         }
         Log.i(TAG, "groq source=mic")
         return recorded?.takeIf { it.isFile && it.length() > 0L }
+    }
+
+    /**
+     * Debug builds only, for e2e. When this marker file exists, the target
+     * field pretends to reject the text commit; set text reports failure
+     * and the paste action is refused; which is the production failure the
+     * clipboard fallback exists for. Release builds never read these files.
+     */
+    private fun e2eFailInsert(): Boolean {
+        if (!BuildConfig.DEBUG) return false
+        return File(filesDir, E2E_FAIL_MARKER).isFile
     }
 
     /**
@@ -616,6 +627,25 @@ class DictateAccessibilityService : AccessibilityService() {
         manager.abandonAudioFocusRequest(audioFocusRequest)
         audioFocusHeld = false
         Log.i(TAG, "audio focus abandoned")
+    }
+
+    /**
+     * Insertion outcome for one dictation. A success leaves the field (and
+     * the clipboard) alone; a failure puts the exact text insertion was
+     * attempted with on the clipboard so it can be pasted by hand, and says
+     * so. The clipboard is touched on the failure path only.
+     */
+    private fun onInsertResult(inserted: Boolean, transcript: String) {
+        val fallback = InsertFallback.clipboardText(inserted = inserted, transcript = transcript) ?: return
+        copyForManualPaste(fallback)
+        toast(InsertFallback.TOAST)
+    }
+
+    private fun copyForManualPaste(text: String) {
+        getSystemService(ClipboardManager::class.java)?.let { cm ->
+            cm.setPrimaryClip(ClipData.newPlainText("dictation", text))
+            Log.i(TAG, "dictated text copied to clipboard for manual paste: $text")
+        }
     }
 
     private fun insertTranscript(transcript: String): Boolean {
@@ -695,6 +725,10 @@ class DictateAccessibilityService : AccessibilityService() {
     }
 
     private fun trySetText(node: AccessibilityNodeInfo, transcript: String): Boolean {
+        if (e2eFailInsert()) {
+            Log.i(TAG, "e2e: set text rejected by target")
+            return false
+        }
         if (!hasAction(node, AccessibilityNodeInfo.ACTION_SET_TEXT)) return false
         node.refresh()
         val hinting = node.isShowingHintText
@@ -726,7 +760,11 @@ class DictateAccessibilityService : AccessibilityService() {
     }
 
     private fun tryPaste(node: AccessibilityNodeInfo, transcript: String): Boolean {
-        if (!hasAction(node, AccessibilityNodeInfo.ACTION_PASTE)) return false
+        // Under the e2e fail marker the paste action is treated as offered
+        // even when the field does not advertise it, so the whole paste
+        // path; clip set on the system clipboard, commit refused, pending
+        // restore of the old clip; runs deterministically.
+        if (!e2eFailInsert() && !hasAction(node, AccessibilityNodeInfo.ACTION_PASTE)) return false
         val cm = getSystemService(ClipboardManager::class.java)
         val previous = cm.primaryClip
         val clip = ClipData.newPlainText("dictation", transcript.trim())
@@ -736,13 +774,25 @@ class DictateAccessibilityService : AccessibilityService() {
             }
         }
         cm.setPrimaryClip(clip)
-        val ok = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-        handler.postDelayed({
-            runCatching {
-                if (previous != null) cm.setPrimaryClip(previous) else cm.clearPrimaryClip()
-            }
-        }, 500)
-        if (ok) Log.i(TAG, "inserted via paste: ${transcript.trim()}")
+        val ok = if (e2eFailInsert()) {
+            Log.i(TAG, "e2e: paste rejected by target")
+            false
+        } else {
+            node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        }
+        if (ok) {
+            Log.i(TAG, "inserted via paste: ${transcript.trim()}")
+            // The dictation lives in the field now; give the user their
+            // previous clipboard back.
+            handler.postDelayed({
+                runCatching {
+                    if (previous != null) cm.setPrimaryClip(previous) else cm.clearPrimaryClip()
+                }
+            }, 500)
+        }
+        // On failure nothing is scheduled: the paste clip stays until
+        // onInsertResult rewrites it with the exact untrimmed transcript,
+        // so the delayed restore cannot clobber the fallback.
         return ok
     }
 
@@ -849,5 +899,6 @@ class DictateAccessibilityService : AccessibilityService() {
         private const val MAX_RECORD_MS = 600_000
         private const val FIXTURE_RECORD_MS = 1_000L
         const val FIXTURE_MARKER = "e2e-use-fixture"
+        const val E2E_FAIL_MARKER = "e2e-fail-insert"
     }
 }
