@@ -189,7 +189,7 @@ launch_ready() {
   # install. Enable after that first composition, without a force-stop
   # (force-stop clears the secure setting).
   e2e_launch "$PKG/.MainActivity"
-  e2e_wait_text "Keyboard Dictate" 20
+  e2e_wait_text "Float Dictate" 20
   enable_a11y
   # This scenario drives the Button tab exclusively.
   e2e_tap_text "Button"

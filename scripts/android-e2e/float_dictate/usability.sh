@@ -164,7 +164,7 @@ print(*best)
 assert_title_below_status() {
   local sb y1
   sb=$(status_bottom)
-  read -r _ y1 _ _ <<< "$(e2e_node_bounds "Keyboard Dictate")"
+  read -r _ y1 _ _ <<< "$(e2e_node_bounds "Float Dictate")"
   echo "title top=$y1 status=$sb"
   if [ -z "$sb" ] || [ "$y1" -lt "$sb" ]; then
     echo "title is under the status bar (top=$y1 status=${sb:-missing})" >&2
@@ -175,7 +175,7 @@ assert_title_below_status() {
 # --- dark and light, phone size ---
 adb_e shell cmd uimode night yes
 e2e_launch "$PKG/.MainActivity"
-e2e_wait_text "Keyboard Dictate" 20
+e2e_wait_text "Float Dictate" 20
 sleep 1
 e2e_screenshot 01-dark
 assert_title_below_status
@@ -335,7 +335,7 @@ fi
 adb_e shell wm size 2076x2152
 adb_e shell wm density 480
 e2e_launch "$PKG/.MainActivity"
-e2e_wait_text "Keyboard Dictate" 20
+e2e_wait_text "Float Dictate" 20
 sleep 1
 e2e_screenshot 07-unfolded
 assert_title_below_status

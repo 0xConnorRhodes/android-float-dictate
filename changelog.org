@@ -1,6 +1,20 @@
-#+title: keyboard_dictate android app changelog
+#+title: float_dictate android app changelog
 
-User-facing changes to the keyboard_dictate Android app. Newest first.
+User-facing changes to the float_dictate Android app. Newest first.
+
+* Renamed to Float Dictate; recording now pauses other audio instead of ducking it
+<2026-11-12 Thu>
+
+The app is now called Float Dictate everywhere you can see it: the
+launcher, the settings header, notifications, and error toasts. The
+installed app updates in place - sign-in-free settings, the Groq key,
+and the proofreading templates all carry over.
+
+While you dictate, any music or podcast that was playing now pauses and
+resumes when the recording ends (tap, 10-minute timeout, or an error),
+instead of fading under the mic. The playing app owns the fade and the
+resume, so behavior with speakers or Bluetooth follows that app's own
+rules.
 
 * Settings screen is tabbed: Setup, Dictation, Proofreading, Button
 <2026-11-12 Wed>

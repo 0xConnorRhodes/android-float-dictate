@@ -144,7 +144,7 @@ PY
 couch_cleanup
 
 e2e_launch "$PKG/.MainActivity"
-e2e_wait_text "Keyboard Dictate" 30
+e2e_wait_text "Float Dictate" 30
 # The template editor lives on the Proofreading tab.
 e2e_tap_text "Proofreading"
 sleep 1

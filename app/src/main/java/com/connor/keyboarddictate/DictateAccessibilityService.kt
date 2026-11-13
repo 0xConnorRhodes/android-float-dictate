@@ -3,12 +3,16 @@ package com.connor.keyboarddictate
 import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.content.res.ColorStateList
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
@@ -61,6 +65,7 @@ class DictateAccessibilityService : AccessibilityService() {
     private var foreground = false
     private var recorder: MediaRecorder? = null
     private var recordFile: File? = null
+    private var audioFocusHeld = false
     private var hideRunnable: Runnable? = null
     private var lastImeBounds: Rect? = null
     private var lastImeLog: String? = null
@@ -118,6 +123,7 @@ class DictateAccessibilityService : AccessibilityService() {
         handler.removeCallbacksAndMessages(null)
         SettingsStore(this).unregister(sizeListener)
         stopRecorderQuietly()
+        abandonAudioFocus()
         leaveForeground()
         hideNow()
         scope.cancel()
@@ -428,13 +434,13 @@ class DictateAccessibilityService : AccessibilityService() {
         if (phase != Phase.IDLE) return
         val settings = SettingsStore(this).get()
         if (settings.apiKey.isBlank()) {
-            toast("Add a Groq API key in Keyboard Dictate settings")
+            toast("Add a Groq API key in Float Dictate settings")
             return
         }
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
-            toast("Allow the microphone in Keyboard Dictate")
+            toast("Allow the microphone in Float Dictate")
             return
         }
         val file = File(cacheDir, "dictate.m4a")
@@ -442,6 +448,7 @@ class DictateAccessibilityService : AccessibilityService() {
         recordFile = file
         try {
             enterForeground()
+            requestAudioFocus()
             val mr = MediaRecorder(this)
             mr.setAudioSource(MediaRecorder.AudioSource.MIC)
             mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
@@ -465,6 +472,7 @@ class DictateAccessibilityService : AccessibilityService() {
         } catch (e: Exception) {
             Log.e(TAG, "recorder failed", e)
             stopRecorderQuietly()
+            abandonAudioFocus()
             leaveForeground()
             if (fixtureFile() != null) {
                 phase = Phase.RECORDING
@@ -490,6 +498,7 @@ class DictateAccessibilityService : AccessibilityService() {
             Log.w(TAG, "recorder stop", e)
         }
         stopRecorderQuietly()
+        abandonAudioFocus()
         leaveForeground()
         val upload = chooseUpload(recorded)
         Log.i(
@@ -570,6 +579,43 @@ class DictateAccessibilityService : AccessibilityService() {
     private fun stopRecorderQuietly() {
         recorder?.apply { runCatching { reset() }; runCatching { release() } }
         recorder = null
+    }
+
+    /**
+     * Transient, non-ducking focus while the mic is live: a player holding
+     * focus pauses outright instead of fading (GAIN_TRANSIENT, never
+     * MAY_DUCK; the fade belongs to the playing app). Requested when
+     * recording starts and abandoned on every end path (tap, timeout,
+     * error, service destroyed) so the paused player can resume. Nothing
+     * to do on loss events while recording: we hold focus briefly and
+     * never re-play it.
+     */
+    private val audioFocusRequest: AudioFocusRequest by lazy {
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            .setOnAudioFocusChangeListener { }
+            .build()
+    }
+
+    private fun requestAudioFocus() {
+        if (audioFocusHeld) return
+        val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audioFocusHeld =
+            manager.requestAudioFocus(audioFocusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        Log.i(TAG, "audio focus request granted=$audioFocusHeld")
+    }
+
+    private fun abandonAudioFocus() {
+        if (!audioFocusHeld) return
+        val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        manager.abandonAudioFocusRequest(audioFocusRequest)
+        audioFocusHeld = false
+        Log.i(TAG, "audio focus abandoned")
     }
 
     private fun insertTranscript(transcript: String): Boolean {

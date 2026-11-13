@@ -218,7 +218,7 @@ fun SetupScreen() {
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Keyboard Dictate", style = MaterialTheme.typography.headlineMedium, color = ink)
+                Text("Float Dictate", style = MaterialTheme.typography.headlineMedium, color = ink)
                 Text(
                     if (a11yOn) "Accessibility service is on" else "Accessibility service is off",
                     color = ink,

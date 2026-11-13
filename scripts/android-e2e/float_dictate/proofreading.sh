@@ -111,7 +111,7 @@ adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/kd-s
 adb_e shell rm -f /data/local/tmp/kd-settings.xml
 
 e2e_launch "$PKG/.MainActivity"
-e2e_wait_text "Keyboard Dictate" 30
+e2e_wait_text "Float Dictate" 30
 enable_a11y
 # The template picker lives on the Proofreading tab.
 e2e_tap_text "Proofreading"

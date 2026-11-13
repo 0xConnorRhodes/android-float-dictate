@@ -11,7 +11,7 @@ adb_e shell wm density reset >/dev/null 2>&1 || true
 
 adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
 e2e_launch "$PKG/.MainActivity"
-e2e_wait_text "Keyboard Dictate" 30
+e2e_wait_text "Float Dictate" 30
 sleep 2
 
 # Default tab: Setup. Header + page content.

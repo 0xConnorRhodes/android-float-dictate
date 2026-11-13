@@ -15,7 +15,7 @@ object GroqClient {
 
     fun transcribe(file: File, settings: SettingsStore.Settings): String {
         val key = settings.apiKey.trim()
-        if (key.isEmpty()) throw Failure(0, "Add a Groq API key in Keyboard Dictate settings")
+        if (key.isEmpty()) throw Failure(0, "Add a Groq API key in Float Dictate settings")
         if (!file.isFile || file.length() == 0L) throw Failure(0, "No audio to transcribe")
         val endpoint = settings.endpoint.trim().ifEmpty { SettingsStore.DEFAULT_ENDPOINT }
         val model = settings.model.trim().ifEmpty { SettingsStore.DEFAULT_MODEL }

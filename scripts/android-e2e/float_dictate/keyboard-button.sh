@@ -88,7 +88,7 @@ button_rect() {
 }
 
 e2e_launch "$PKG/.MainActivity"
-e2e_wait_text "Keyboard Dictate" 30
+e2e_wait_text "Float Dictate" 30
 e2e_wait_text "Accessibility service is on" 20
 # Nothing has focused a field yet, so the button must not be up.
 if [ -n "$(button_rect)" ]; then
