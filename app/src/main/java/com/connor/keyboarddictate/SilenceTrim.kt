@@ -1,5 +1,6 @@
 package com.connor.keyboarddictate
 
+import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -190,8 +191,25 @@ object SilenceTrim {
             var sum = 0.0
             var counted = 0
             var totalShorts = 0
+            var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
             var inputDone = false
             var outputDone = false
+
+            fun step(v: Double) {
+                sum += v * v
+                counted++
+                totalShorts++
+                if (counted == windowShorts) {
+                    val rms = sqrt(sum / counted)
+                    db.add(
+                        (20 * kotlin.math.log10(rms / 32768.0)).toFloat()
+                            .coerceAtLeast(QUIET_FLOOR_DB),
+                    )
+                    sum = 0.0
+                    counted = 0
+                }
+            }
+
             while (!outputDone) {
                 if (!inputDone) {
                     val inIdx = codec.dequeueInputBuffer(10_000)
@@ -210,33 +228,29 @@ object SilenceTrim {
                     }
                 }
                 val outIdx = codec.dequeueOutputBuffer(info, 10_000)
-                if (outIdx >= 0) {
-                    if (info.size > 0) {
-                        val pcm = codec.getOutputBuffer(outIdx)!!
-                        pcm.position(info.offset)
-                        pcm.limit(info.offset + info.size)
-                        val shorts = pcm.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                        while (shorts.hasRemaining()) {
-                            val n = min(windowShorts - counted, shorts.remaining())
-                            repeat(n) {
-                                val v = shorts.get().toDouble()
-                                sum += v * v
-                            }
-                            counted += n
-                            totalShorts += n
-                            if (counted == windowShorts) {
-                                val rms = sqrt(sum / counted)
-                                db.add(
-                                    (20 * kotlin.math.log10(rms / 32768.0)).toFloat()
-                                        .coerceAtLeast(QUIET_FLOOR_DB),
-                                )
-                                sum = 0.0
-                                counted = 0
+                when {
+                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED ->
+                        pcmEncoding = runCatching {
+                            codec.outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                        }.getOrDefault(pcmEncoding)
+                    outIdx >= 0 -> {
+                        if (info.size > 0) {
+                            val pcm = codec.getOutputBuffer(outIdx)!!
+                            pcm.position(info.offset)
+                            pcm.limit(info.offset + info.size)
+                            if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
+                                // Some Codec2 decoders emit float PCM in [-1, 1);
+                                // rescale to the int16 domain so dB math is shared.
+                                val fl = pcm.order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+                                while (fl.hasRemaining()) step(fl.get() * 32768.0)
+                            } else {
+                                val shorts = pcm.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                                while (shorts.hasRemaining()) step(shorts.get().toDouble())
                             }
                         }
+                        codec.releaseOutputBuffer(outIdx, false)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
                     }
-                    codec.releaseOutputBuffer(outIdx, false)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
                 }
             }
             if (counted > 0) {
