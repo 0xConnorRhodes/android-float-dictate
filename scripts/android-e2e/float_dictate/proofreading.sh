@@ -104,7 +104,9 @@ esc = xml.sax.saxutils.escape(key)
 os.chmod(out / "settings.xml", 0o600)
 PY
 
-adb_e shell "run-as $PKG sh -c 'rm -f shared_prefs/templates.xml files/e2e-use-fixture'" >/dev/null 2>&1 || true
+# Stale fixtures from a failed earlier run poison this one: fixtureFile()
+# prefers e2e-fixture.m4a over this scenario's wav, so remove both first.
+adb_e shell "run-as $PKG sh -c 'rm -f shared_prefs/templates.xml files/e2e-use-fixture files/e2e-fixture.m4a files/e2e-fixture.wav'" >/dev/null 2>&1 || true
 adb_e shell am force-stop "$PKG"
 adb_e push "$WORKDIR/settings.xml" /data/local/tmp/kd-settings.xml >/dev/null
 adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/kd-settings.xml shared_prefs/settings.xml'"
@@ -143,7 +145,7 @@ fi
 
 adb_e shell am force-stop "$PKG"
 adb_e push "$WORKDIR/e2e-fixture.wav" /data/local/tmp/kd-fixture.wav >/dev/null
-adb_e shell "run-as $PKG sh -c 'mkdir -p files && cp /data/local/tmp/kd-fixture.wav files/e2e-fixture.wav && touch files/e2e-use-fixture'"
+adb_e shell "run-as $PKG sh -c 'rm -f files/e2e-fixture.m4a files/e2e-fixture.wav && mkdir -p files && cp /data/local/tmp/kd-fixture.wav files/e2e-fixture.wav && touch files/e2e-use-fixture'"
 adb_e shell rm -f /data/local/tmp/kd-fixture.wav
 enable_a11y
 adb_e logcat -c

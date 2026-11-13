@@ -253,7 +253,7 @@ synth_fixture "good afternoon" "$WORKDIR/afternoon.wav"
 push_app_files() { # FIXTURE_WAV FAIL_MARKER(yes|no)
   adb_e push "$WORKDIR/settings.xml" /data/local/tmp/kd-settings.xml >/dev/null
   adb_e push "$1" /data/local/tmp/kd-fixture.wav >/dev/null
-  adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs files && cp /data/local/tmp/kd-settings.xml shared_prefs/settings.xml && cp /data/local/tmp/kd-fixture.wav files/e2e-fixture.wav && touch files/e2e-use-fixture'" >/dev/null
+  adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs files && rm -f files/e2e-fixture.m4a && cp /data/local/tmp/kd-settings.xml shared_prefs/settings.xml && cp /data/local/tmp/kd-fixture.wav files/e2e-fixture.wav && touch files/e2e-use-fixture'" >/dev/null
   adb_e shell rm -f /data/local/tmp/kd-fixture.wav
   if [ "$2" = yes ]; then
     adb_e shell "run-as $PKG touch files/e2e-fail-insert"

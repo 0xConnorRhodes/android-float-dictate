@@ -151,7 +151,7 @@ fi
 adb_e shell am force-stop "$PKG"
 adb_e push "$WORKDIR/settings.xml" /data/local/tmp/kd-settings.xml >/dev/null
 adb_e push "$WORKDIR/e2e-fixture.wav" /data/local/tmp/kd-fixture.wav >/dev/null
-adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs files && cp /data/local/tmp/kd-settings.xml shared_prefs/settings.xml && cp /data/local/tmp/kd-fixture.wav files/e2e-fixture.wav && touch files/e2e-use-fixture'"
+adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs files && rm -f files/e2e-fixture.m4a && cp /data/local/tmp/kd-settings.xml shared_prefs/settings.xml && cp /data/local/tmp/kd-fixture.wav files/e2e-fixture.wav && touch files/e2e-use-fixture'"
 adb_e shell am force-stop "$PKG"
 adb_e shell rm -f /data/local/tmp/kd-settings.xml /data/local/tmp/kd-fixture.wav
 rm -f "$WORKDIR/settings.xml"
