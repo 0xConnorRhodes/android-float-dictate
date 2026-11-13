@@ -8,6 +8,10 @@ PKG="${E2E_PKG:?}"
 
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
+# Fresh AVDs start with no runtime grants; the header shows the mic state,
+# so grant up front (same as keyboard-button.sh).
+adb_e shell pm grant "$PKG" android.permission.RECORD_AUDIO >/dev/null 2>&1 || true
+adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
 adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
 e2e_launch "$PKG/.MainActivity"
