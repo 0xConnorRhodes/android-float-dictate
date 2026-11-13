@@ -196,12 +196,16 @@ if [ "$inserted" != 1 ]; then
   exit 1
 fi
 # "morning" is not a word on the setup screen. Groq may capitalize it.
-dump=$(e2e_dump | tr '[:upper:]' '[:lower:]' || true)
-case "$dump" in
+# Ground truth is the logged inserted text (the focused TryField's cursor
+# can starve uiautomator dumps for a long while after an insert).
+logs=$(adb_e logcat -d -s KeyboardDictate:I | tr -d '\r' || true)
+inserted=$(printf '%s\n' "$logs" | sed -n 's/.*inserted via \(set text\|paste\): //p' | tail -1)
+lower=$(printf '%s' "$inserted" | tr '[:upper:]' '[:lower:]')
+case "$lower" in
   *morning*) ;;
   *)
-    echo "field did not contain the transcript" >&2
-    printf '%s\n' "$dump" | tr '>' '>\n' | grep -o 'text="[^"]*"' | head -40 >&2 || true
+    echo "field did not contain the transcript (inserted: [$inserted])" >&2
+    printf '%s\n' "$logs" | tail -10 >&2 || true
     exit 1
     ;;
 esac
@@ -209,4 +213,4 @@ if ! grep -q 'groq status=200' "$E2E_OUT/logcat.txt"; then
   echo "log did not record a Groq 200" >&2
   exit 1
 fi
-echo "inserted transcription from Groq"
+echo "inserted transcription from Groq: $inserted"
