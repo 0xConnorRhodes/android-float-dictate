@@ -2,6 +2,32 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
+* Dictation no longer lands at the wrong position or vanishes in Compose text fields
+<2026-11-16 Sun>
+
+In apps with Compose text fields (the Notes editor, for example), a
+dictation would sometimes insert at a stale cursor position; splicing
+itself into the middle of a URL; or silently disappear, every second
+or third dictation. The insertion's own caret-move was the culprit: the
+caret-move accessibility action runs against the field's snapshot of
+its own buffer, and if it lands while the app is still recomposing
+around the new text, the whole field gets rewritten with the OLD buffer
+- wiping the dictation that was just inserted.
+
+The caret move now waits a quarter second for the target to settle
+first, and the insertion is verified against the field after that
+settle, with one extra recheck before declaring the insertion failed
+(so a slow recomposition no longer produces a false "copied to
+clipboard" notice). The commit-text attempt through the focused field's
+IME connection (the same channel a keyboard uses) stays first in line
+for targets that expose it.
+
+Reproduced on the AVD against the Notes editor in floating-window and
+fullscreen mode and on the fold AVD in both postures: before the fix,
+dictations reverted, landed mid-word, or no-oped every second or third
+try; after, 26 consecutive dictations landed exactly at the caret with
+none lost.
+
 * Doubled dictations now collapse to a single copy
 <2026-11-13 Fri>
 

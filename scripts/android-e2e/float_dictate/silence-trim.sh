@@ -243,7 +243,7 @@ if ! grep -q "groq status=200" "$E2E_OUT/logcat.txt"; then
   echo "log did not record a Groq transcription 200" >&2
   exit 1
 fi
-inserted=$(sed -n 's/.*inserted via \(set text\|paste\): //p' "$E2E_OUT/logcat.txt" | tail -1)
+inserted=$(sed -n 's/.*inserted via \(commit text\|set text\|paste\): //p' "$E2E_OUT/logcat.txt" | tail -1)
 lower=$(printf '%s' "$inserted" | tr '[:upper:]' '[:lower:]')
 case "$lower" in
   *morning*) ;;

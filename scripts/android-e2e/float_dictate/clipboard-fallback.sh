@@ -388,7 +388,7 @@ wait_log "inserted via" 75 || {
 }
 absent_in_log "copied to clipboard"
 logs=$(logcat_i)
-inserted=$(printf '%s\n' "$logs" | sed -n 's/.*inserted via \(set text\|paste\): //p' | tail -1)
+inserted=$(printf '%s\n' "$logs" | sed -n 's/.*inserted via \(commit text\|set text\|paste\): //p' | tail -1)
 lower=$(printf '%s' "$inserted" | tr '[:upper:]' '[:lower:]')
 case "$lower" in
   *afternoon*) ;;

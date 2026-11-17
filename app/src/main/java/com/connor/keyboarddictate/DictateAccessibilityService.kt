@@ -43,6 +43,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -672,18 +673,75 @@ class DictateAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun insertTranscript(transcript: String): Boolean {
+    private suspend fun insertTranscript(transcript: String): Boolean {
         val node = findTarget() ?: run {
             Log.w(TAG, "no editable target")
             return false
         }
         return try {
-            if (trySetText(node, transcript)) true
+            if (tryCommitText(node, transcript)) true
+            else if (trySetText(node, transcript)) true
             else if (node.isPassword) false
             else tryPaste(node, transcript)
         } finally {
             node.recycle()
         }
+    }
+
+    /**
+     * Insert through the focused field's IME connection (commitText at the real
+     * cursor). This is the channel every keyboard uses, so the IME's own mirror
+     * of the field stays consistent; unlike ACTION_SET_TEXT, which rewrites the
+     * whole buffer through the IME session and lets the keyboard's stale shadow
+     * revert or misplace the edit (the wrong-position dictation bug).
+     *
+     * The connection accessor is a hidden framework API (an a11y service has no
+     * public commitText), so it is reached reflectively; if enforcement blocks it
+     * or the field has no input connection, the set-text splice below still runs.
+     */
+    private fun tryCommitText(node: AccessibilityNodeInfo, transcript: String): Boolean {
+        val text = transcript.trim()
+        if (text.isEmpty()) return false
+        if (e2eFailInsert()) {
+            Log.i(TAG, "e2e: set text rejected by target")
+            return false
+        }
+        val conn = try {
+            AccessibilityNodeInfo::class.java.getMethod("getConnection").invoke(node)
+        } catch (e: Exception) {
+            Log.i(TAG, "commit text: no connection accessor (${e.javaClass.simpleName})")
+            null
+        } ?: return false
+        return try {
+            val before = runCatching {
+                conn.javaClass
+                    .getMethod("getTextBeforeCursor", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                    .invoke(conn, 1, 0) as? CharSequence
+            }.getOrNull()?.toString().orEmpty()
+            val committed = conn.javaClass
+                .getMethod("commitText", CharSequence::class.java, Int::class.javaPrimitiveType)
+                .invoke(conn, spaced(text, before), 1) as? Boolean ?: false
+            node.refresh()
+            val needle = text.take(24)
+            val now = node.text?.toString().orEmpty()
+            if (!committed || (needle.isNotEmpty() && !now.contains(needle))) {
+                Log.i(TAG, "commit text did not reach the field (committed=$committed)")
+                return false
+            }
+            Log.i(TAG, "inserted via commit text: $text")
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "commit text unavailable: ${e.javaClass.simpleName}")
+            false
+        }
+    }
+
+    /** Auto-space, mirroring DictationText: no leading space right after whitespace
+     *  or at the start of the field, one space before a word otherwise. [before] is
+     *  the character immediately left of the caret (empty when unavailable). */
+    private fun spaced(text: String, before: String): String {
+        if (text.isEmpty() || !text.first().isLetterOrDigit()) return text
+        return if (before.isBlank() || before.last().isWhitespace()) text else " $text"
     }
 
     private fun findTarget(): AccessibilityNodeInfo? {
@@ -748,7 +806,7 @@ class DictateAccessibilityService : AccessibilityService() {
         return node.actionList.any { it.id == id }
     }
 
-    private fun trySetText(node: AccessibilityNodeInfo, transcript: String): Boolean {
+    private suspend fun trySetText(node: AccessibilityNodeInfo, transcript: String): Boolean {
         if (e2eFailInsert()) {
             Log.i(TAG, "e2e: set text rejected by target")
             return false
@@ -767,6 +825,15 @@ class DictateAccessibilityService : AccessibilityService() {
             )
         }
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+        // Move the caret only after the target has recomposed around the new
+        // buffer. Compose's SetSelection handler applies the requested
+        // selection to the field value captured by its semantics; dispatch it
+        // immediately and it re-writes the pre-edit buffer over the insertion
+        // (the "dictation lands at the wrong position" bug: the transcript
+        // spliced into whatever text sat at that offset when the snapshot was
+        // taken). A short settle also lets the keyboard's own re-sync run, so
+        // the selection sticks to the inserted text's end.
+        delay(SET_SELECTION_DELAY_MS)
         val sel = Bundle().apply {
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, inserted.caret)
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, inserted.caret)
@@ -774,7 +841,15 @@ class DictateAccessibilityService : AccessibilityService() {
         node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
         node.refresh()
         val needle = transcript.trim().take(24)
-        val now = node.text?.toString().orEmpty()
+        var now = node.text?.toString().orEmpty()
+        if (needle.isNotEmpty() && !now.contains(needle)) {
+            // The field may still be mid-recomposition (and mid IME re-sync)
+            // when the first refresh lands; give it one more beat before
+            // declaring the insertion lost.
+            delay(VERIFY_SETTLE_MS)
+            node.refresh()
+            now = node.text?.toString().orEmpty()
+        }
         if (needle.isNotEmpty() && !now.contains(needle)) {
             Log.i(TAG, "set text reported success but the field did not change")
             return false
@@ -922,6 +997,8 @@ class DictateAccessibilityService : AccessibilityService() {
         private const val HIDE_CONFIRM_MS = 150L
         private const val MAX_RECORD_MS = 600_000
         private const val FIXTURE_RECORD_MS = 1_000L
+        private const val SET_SELECTION_DELAY_MS = 250L
+        private const val VERIFY_SETTLE_MS = 250L
         const val FIXTURE_MARKER = "e2e-use-fixture"
         const val E2E_FAIL_MARKER = "e2e-fail-insert"
     }

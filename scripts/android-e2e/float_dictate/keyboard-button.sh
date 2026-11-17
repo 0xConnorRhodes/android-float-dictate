@@ -199,7 +199,7 @@ fi
 # Ground truth is the logged inserted text (the focused TryField's cursor
 # can starve uiautomator dumps for a long while after an insert).
 logs=$(adb_e logcat -d -s KeyboardDictate:I | tr -d '\r' || true)
-inserted=$(printf '%s\n' "$logs" | sed -n 's/.*inserted via \(set text\|paste\): //p' | tail -1)
+inserted=$(printf '%s\n' "$logs" | sed -n 's/.*inserted via \(commit text\|set text\|paste\): //p' | tail -1)
 lower=$(printf '%s' "$inserted" | tr '[:upper:]' '[:lower:]')
 case "$lower" in
   *morning*) ;;
