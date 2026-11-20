@@ -31,7 +31,11 @@ adb_e shell settings put secure show_ime_with_hard_keyboard 1
 enable_a11y() {
   local comp="$PKG/$PKG.DictateAccessibilityService"
   local cur next i
-  for i in 1 2 3 4 5; do
+  # On a freshly booted AVD the settings-put does not always reach the
+  # bound service: AccessibilityManagerService can process it before the
+  # user-unlock pass and then never binds. Verify the BIND (service
+  # connected in logcat), not just the setting, and toggle to re-trigger.
+  for i in 1 2 3 4 5 6 7 8; do
     cur=$(adb_e shell settings get secure enabled_accessibility_services | tr -d '\r')
     if [ -z "$cur" ] || [ "$cur" = "null" ] || [ "$cur" = "none" ]; then
       next="$comp"
@@ -41,15 +45,18 @@ enable_a11y() {
         *) next="$cur:$comp" ;;
       esac
     fi
+    adb_e logcat -c
     adb_e shell settings put secure enabled_accessibility_services "$next"
     adb_e shell settings put secure accessibility_enabled 1
+    sleep 2
+    if adb_e logcat -d -s KeyboardDictate:I 2>/dev/null | tr -d '\r' | grep -q 'service connected'; then
+      return 0
+    fi
+    # Toggle off and back on to re-trigger the bind.
+    adb_e shell settings put secure enabled_accessibility_services none
     sleep 1
-    cur=$(adb_e shell settings get secure enabled_accessibility_services | tr -d '\r')
-    case "$cur" in
-      *"$comp"*) return 0 ;;
-    esac
   done
-  echo "accessibility service enable did not stick (setting: $cur)" >&2
+  echo "accessibility service never bound (setting: $cur)" >&2
   exit 1
 }
 enable_a11y
