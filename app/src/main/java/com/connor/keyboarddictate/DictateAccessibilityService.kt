@@ -757,6 +757,11 @@ class DictateAccessibilityService : AccessibilityService() {
             for (win in ordered) {
                 val root = win.root ?: continue
                 val found = pickEditable(root)
+                Log.i(
+                    TAG,
+                    "target: window active=${win.isActive} focused=${win.isFocused} layer=${win.layer} " +
+                        "pick=${found?.let { describe(it) } ?: "none"}",
+                )
                 // Copy before recycle: the match may be a descendant of root.
                 val copy = found?.let { AccessibilityNodeInfo.obtain(it) }
                 found?.recycle()
@@ -777,11 +782,24 @@ class DictateAccessibilityService : AccessibilityService() {
     private fun pickEditable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focused != null) {
+            Log.i(TAG, "focus probe: ${describe(focused)}")
             val match = if (acceptsText(focused)) copyOf(focused) else walk(focused)
             focused.recycle()
             if (match != null) return match
+            Log.i(TAG, "focused node not text-acceptable; falling to screen walk")
+        } else {
+            Log.i(TAG, "focus probe: null")
         }
         return walk(root)
+    }
+
+    /** Read-only one-line identity for target-selection logs. */
+    private fun describe(node: AccessibilityNodeInfo): String {
+        return "${node.className?.toString()?.substringAfterLast('.')} vid=${node.viewIdResourceName} " +
+            "edit=${node.isEditable} setText=${hasAction(node, AccessibilityNodeInfo.ACTION_SET_TEXT)} " +
+            "paste=${hasAction(node, AccessibilityNodeInfo.ACTION_PASTE)} " +
+            "sel=${node.textSelectionStart}..${node.textSelectionEnd} " +
+            "text=${node.text?.toString()?.take(24) ?: "null"}"
     }
 
     /** Owned copy. Callers recycle every child, so a returned match must not be that child. */

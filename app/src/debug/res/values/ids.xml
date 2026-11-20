@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug-only view ids so e2e dumps can address the harness fields by
+     resource-id (uiautomator emits resource-id only for res-defined ids). -->
+<resources>
+    <item type="id" name="harness_from" />
+    <item type="id" name="harness_to" />
+    <item type="id" name="harness_subject" />
+    <item type="id" name="harness_body" />
+    <item type="id" name="harness_body_editor" />
+</resources>

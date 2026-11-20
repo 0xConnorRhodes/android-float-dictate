@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug-only e2e components. Never merged into the shipped release APK. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Gmail-compose-like multi-field harness for the wrong-field
+             insertion repro: scripts/android-e2e/float_dictate/wrong-field.sh -->
+        <activity
+            android:name=".MultiFieldActivity"
+            android:exported="true"
+            android:label="Multi-field compose"
+            android:windowSoftInputMode="adjustResize" />
+    </application>
+</manifest>
