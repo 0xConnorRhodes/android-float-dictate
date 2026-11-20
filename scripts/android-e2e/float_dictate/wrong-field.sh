@@ -61,13 +61,11 @@ logcat_i() {
 save_log() { # NAME; full service log into the artifacts
   logcat_i >"$E2E_OUT/$1.log" || true
 }
-wait_log() { # PATTERN [TIMEOUT_S]
-  local pat="$1" timeout="${2:-75}" i
+wait_log() { # EREGEX [TIMEOUT_S]; poll logcat until the pattern shows
+  local pat="$1" timeout="${2:-75}" i logs
   for i in $(seq 1 $((timeout * 2))); do
     logs=$(logcat_i)
-    case "$logs" in
-      *"$pat"*) return 0 ;;
-    esac
+    if printf '%s' "$logs" | grep -qE "$pat"; then return 0; fi
     sleep 0.5
   done
   echo "log never contained [$pat]" >&2
@@ -257,7 +255,7 @@ leg() { # VARIANT POSTURE
 
   tap_mic
   # The fixture auto-stops after 1s; then Groq, then insertion.
-  if ! wait_log "inserted via\|copied to clipboard for manual paste" 90; then
+  if ! wait_log 'inserted via|copied to clipboard for manual paste' 90; then
     save_log "$variant-$posture-no-insert"
     e2e_screenshot "fail-$variant-$posture-no-insert"
     return 1
@@ -292,7 +290,7 @@ leg() { # VARIANT POSTURE
         echo "BUG: dictation text visible somewhere on screen ($variant $posture)" >&2
         return 1
       fi
-      wait_log "copied to clipboard for manual paste" 10 || {
+      wait_log 'copied to clipboard for manual paste' 10 || {
         echo "BUG: unreachable target did not fall back to the clipboard ($variant $posture)" >&2
         return 1
       }

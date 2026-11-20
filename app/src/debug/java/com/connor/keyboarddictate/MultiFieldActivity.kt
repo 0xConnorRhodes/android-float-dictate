@@ -3,6 +3,7 @@ package com.connor.keyboarddictate
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.os.Bundle
 import android.text.InputType
@@ -49,6 +50,16 @@ class MultiFieldActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
+            // Dark compose surface (Gmail dark): the posture screenshots must
+            // keep the status-bar icons legible (e2e checklist).
+            setBackgroundColor(Color.parseColor("#141414"))
+        }
+        // targetSdk 35 draws edge to edge; pad the top by the real inset so
+        // the From row never runs under the status bar.
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val top = insets.getInsets(android.view.WindowInsets.Type.statusBars()).top
+            v.setPadding(pad, pad + top, pad, pad)
+            insets
         }
 
         val from: View
@@ -136,6 +147,7 @@ class MultiFieldActivity : Activity() {
     private fun label(text: String): TextView = TextView(this).apply {
         this.text = text
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        setTextColor(Color.parseColor("#E8E8E8"))
         // Inert like Gmail's collapsed From/To rows: not focusable, so they
         // never compete for input focus.
         isFocusable = false
@@ -145,6 +157,8 @@ class MultiFieldActivity : Activity() {
     private fun editText(text: String, singleLine: Boolean): EditText = EditText(this).apply {
         setText(text)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        setTextColor(Color.parseColor("#E8E8E8"))
+        setHintTextColor(Color.parseColor("#9AA0A6"))
         inputType = if (singleLine) InputType.TYPE_CLASS_TEXT else InputType.TYPE_CLASS_TEXT or
             InputType.TYPE_TEXT_FLAG_MULTI_LINE
         if (!singleLine) minLines = 6
@@ -158,8 +172,18 @@ class MultiFieldActivity : Activity() {
      */
     private class OpaqueEditor(context: Context) : View(context) {
         private val caret = Paint().apply {
-            color = 0xFF1A73E8.toInt()
+            color = Color.parseColor("#8AB4F8")
             strokeWidth = dp(2).toFloat()
+        }
+
+        init {
+            setBackgroundColor(Color.parseColor("#141414"))
+            // Consume taps: a clickable, focusable-in-touch-mode view takes
+            // input focus on touch, mirroring how a real custom editor
+            // keeps the caret (and findFocus) on itself.
+            isClickable = true
+            isFocusable = true
+            isFocusableInTouchMode = true
         }
 
         override fun onCheckIsTextEditor(): Boolean = true

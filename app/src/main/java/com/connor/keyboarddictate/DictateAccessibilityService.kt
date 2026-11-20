@@ -80,6 +80,42 @@ class DictateAccessibilityService : AccessibilityService() {
     private var currentX = 0
     private var currentY = 0
     private var appliedSizePx = 0
+
+    /** Source of the last view-focus change (an owned copy). The live
+     *  findFocus lookup wins; this covers the states where it returns
+     *  nothing. Never tracks the keyboard's own fields. */
+    private var trackedFocused: AccessibilityNodeInfo? = null
+
+    private fun trackFocused(event: AccessibilityEvent) {
+        val source = event.source ?: return
+        // The IME's own text slot accepts text and can hold view focus;
+        // inserting there is the classic wrong-target failure of
+        // keyboard-button apps. Never track it.
+        val imePkg = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.substringBefore('/')
+        if (imePkg != null && event.packageName?.toString() == imePkg) {
+            source.recycle()
+            return
+        }
+        val copy = if (acceptsText(source)) AccessibilityNodeInfo.obtain(source) else null
+        source.recycle()
+        if (copy == null) return
+        trackedFocused?.recycle()
+        trackedFocused = copy
+    }
+
+    /** The tracked node, when it still resolves to an editable field.
+     *  Drops it when it has gone stale so it cannot be retried forever. */
+    private fun trackedUsable(): Boolean {
+        val node = trackedFocused ?: return false
+        val ok = runCatching { node.refresh() }.getOrDefault(false) && acceptsText(node)
+        if (!ok) {
+            node.recycle()
+            trackedFocused = null
+            Log.i(TAG, "tracked focus unusable; dropped")
+        }
+        return ok
+    }
     private val longPress = Runnable {
         dragging = true
         button?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -115,6 +151,7 @@ class DictateAccessibilityService : AccessibilityService() {
                 handler.removeCallbacks(settle)
                 handler.postDelayed(settle, SETTLE_MS)
             }
+            AccessibilityEvent.TYPE_VIEW_FOCUSED -> trackFocused(event)
         }
     }
 
@@ -127,6 +164,8 @@ class DictateAccessibilityService : AccessibilityService() {
         abandonAudioFocus()
         leaveForeground()
         hideNow()
+        trackedFocused?.recycle()
+        trackedFocused = null
         scope.cancel()
         super.onDestroy()
     }
@@ -754,22 +793,25 @@ class DictateAccessibilityService : AccessibilityService() {
                     .thenByDescending { it.isFocused }
                     .thenByDescending { it.layer },
             )
+            val tracked = trackedUsable()
             for (win in ordered) {
                 val root = win.root ?: continue
-                val found = pickEditable(root)
+                val found = pickEditable(root, tracked, win.isFocused)
+                // pickEditable returns owned copies, never root itself.
+                root.recycle()
                 Log.i(
                     TAG,
                     "target: window active=${win.isActive} focused=${win.isFocused} layer=${win.layer} " +
                         "pick=${found?.let { describe(it) } ?: "none"}",
                 )
-                // Copy before recycle: the match may be a descendant of root.
-                val copy = found?.let { AccessibilityNodeInfo.obtain(it) }
-                found?.recycle()
-                root.recycle()
-                if (copy != null) {
-                    result = copy
+                if (found != null) {
+                    result = found
                     break
                 }
+                // A window whose input focus holds an unwritable field ends
+                // the search: taking another window's (or another field's)
+                // editable node would repeat the wrong-field bug.
+                if (focusedRefused) break
             }
         } catch (e: Exception) {
             Log.w(TAG, "find target", e)
@@ -779,18 +821,97 @@ class DictateAccessibilityService : AccessibilityService() {
         return result
     }
 
-    private fun pickEditable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    /** Set by [pickEditable] when the window holds input focus on a field
+     *  this service cannot write: the search must not continue elsewhere. */
+    private var focusedRefused = false
+
+    private fun pickEditable(
+        root: AccessibilityNodeInfo,
+        trackedUsable: Boolean,
+        windowFocused: Boolean,
+    ): AccessibilityNodeInfo? {
+        focusedRefused = false
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focused != null) {
             Log.i(TAG, "focus probe: ${describe(focused)}")
-            val match = if (acceptsText(focused)) copyOf(focused) else walk(focused)
+            val acceptable = acceptsText(focused)
+            var match: AccessibilityNodeInfo? = null
+            var viaSubtree = false
+            var viaAncestor = false
+            if (acceptable) {
+                match = copyOf(focused)
+            } else {
+                walk(focused)?.let {
+                    match = it
+                    viaSubtree = true
+                }
+                if (match == null) walkUpEditable(focused)?.let {
+                    match = it
+                    viaAncestor = true
+                }
+            }
             focused.recycle()
-            if (match != null) return match
-            Log.i(TAG, "focused node not text-acceptable; falling to screen walk")
-        } else {
-            Log.i(TAG, "focus probe: null")
+            val decision = decideTarget(
+                TargetProbe(
+                    focusedFound = true,
+                    focusedAcceptable = acceptable,
+                    focusedSubtreeAcceptable = viaSubtree,
+                    focusedAncestorAcceptable = viaAncestor,
+                    trackedUsable = trackedUsable,
+                    windowFocused = windowFocused,
+                ),
+            )
+            Log.i(TAG, "target decision: $decision")
+            if (match == null) focusedRefused = true
+            return match
         }
-        return walk(root)
+        val editableCount = countEditables(root)
+        val decision = decideTarget(
+            TargetProbe(
+                focusedFound = false,
+                trackedUsable = trackedUsable,
+                windowFocused = windowFocused,
+                editableCount = editableCount,
+            ),
+        )
+        Log.i(TAG, "target decision: $decision (no input focus, editables=$editableCount)")
+        return when (decision) {
+            TargetDecision.TRACKED -> trackedFocused?.let { copyOf(it) }
+            TargetDecision.SOLE_FIELD -> walk(root)
+            else -> null
+        }
+    }
+
+    /** Owned copy of the nearest editable ANCESTOR, or null. Focus often
+     *  sits on an inner editor view whose editable container is what
+     *  actually holds the text; the chain nodes are recycled as climbed. */
+    private fun walkUpEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var parent = node.getParent()
+        while (parent != null) {
+            if (acceptsText(parent)) {
+                val copy = copyOf(parent)
+                parent.recycle()
+                return copy
+            }
+            val grand = parent.getParent()
+            parent.recycle()
+            parent = grand
+        }
+        return null
+    }
+
+    /** Editable fields on the window subtree, capped at 2; the count only
+     *  distinguishes zero, one, and many. */
+    private fun countEditables(node: AccessibilityNodeInfo): Int {
+        var count = if (acceptsText(node)) 1 else 0
+        if (count >= 2) return count
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            count += countEditables(child)
+            child.recycle()
+            if (count >= 2) return count
+        }
+        return count
     }
 
     /** Read-only one-line identity for target-selection logs. */
