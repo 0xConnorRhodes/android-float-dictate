@@ -1,7 +1,10 @@
 package com.connor.keyboarddictate
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -12,6 +15,7 @@ import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -42,9 +46,27 @@ import android.widget.TextView
  */
 class MultiFieldActivity : Activity() {
 
+    private var variant = "a"
+
+    /** Field readout for e2e assertions, without uiautomator dumps (they
+     *  rebind the accessibility service under test mid-leg). */
+    private val fieldsReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val subject = findViewById<EditText>(R.id.harness_subject).text.toString()
+            val bodyView = findViewById<View>(R.id.harness_body)
+            val body = (bodyView as? EditText)?.text?.toString()
+                ?: bodyView?.findViewById<EditText>(R.id.harness_body_inner)?.text?.toString()
+                ?: ""
+            android.util.Log.i(
+                "Harness",
+                "fields variant=$variant subject=[$subject] body=[$body]",
+            )
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val variant = intent?.getStringExtra("variant") ?: "a"
+        variant = intent?.getStringExtra("variant") ?: "a"
 
         val pad = dp(16)
         val root = LinearLayout(this).apply {
@@ -90,34 +112,26 @@ class MultiFieldActivity : Activity() {
         root.addView(subject, rowParams(bottom = dp(12)))
 
         val body: View = when (variant) {
-            "a", "c" -> {
-                val field = editText(text = "", singleLine = false)
-                    .apply { id = R.id.harness_body }
-                if (variant == "c") {
-                    // Focus lands on the opaque child on top; the editable
-                    // EditText wrapper beneath it is the real target.
-                    val editor = OpaqueEditor(this).apply {
-                        id = R.id.harness_body_editor
-                    }
-                    val wrapper = android.widget.FrameLayout(this)
-                    wrapper.addView(
-                        field,
-                        android.widget.FrameLayout.LayoutParams(
-                            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                        ),
-                    )
-                    wrapper.addView(
-                        editor,
-                        android.widget.FrameLayout.LayoutParams(
-                            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                        ),
-                    )
-                    wrapper
-                } else {
-                    field
+            "a" -> {
+                editText(text = "", singleLine = false).apply { id = R.id.harness_body }
+            }
+            "c" -> {
+                // Focusable container that hosts the IME connection itself
+                // (the shape of an editor surface whose a11y focus sits on
+                // the container): focus lands on the non-editable
+                // container, and the insertion target is found through the
+                // focused node's descendants; the EditText inside.
+                val container = EditorContainer(this).apply {
+                    id = R.id.harness_body
+                    isFocusable = true
+                    isFocusableInTouchMode = true
                 }
+                container.addView(
+                    editText(text = "", singleLine = false).apply {
+                        id = R.id.harness_body_inner
+                    },
+                )
+                container
             }
             else -> OpaqueEditor(this).apply {
                 id = R.id.harness_body_editor
@@ -132,16 +146,35 @@ class MultiFieldActivity : Activity() {
 
         setContentView(root)
 
-        // Mirror a compose screen opened with the cursor in the body.
-        val focusTarget = if (variant == "c") {
-            body.findViewById<OpaqueEditor>(R.id.harness_body_editor)
-        } else {
-            body
+        // Mirror a compose screen opened with the cursor in the body: focus
+        // it and raise the IME without any injected tap (fresh AVD boots
+        // have shown injected taps dying on a11y overlays).
+        val focusTarget = when (variant) {
+            "b" -> body.findViewById<OpaqueEditor>(R.id.harness_body_editor)
+            else -> body
         }
         focusTarget.isFocusableInTouchMode = true
         focusTarget.post {
             focusTarget.requestFocus()
+            getSystemService(InputMethodManager::class.java)
+                ?.showSoftInput(focusTarget, InputMethodManager.SHOW_IMPLICIT)
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        registerReceiver(fieldsReceiver, IntentFilter(ACTION_LOG_FIELDS),
+            Context.RECEIVER_EXPORTED)
+        android.util.Log.i("Harness", "ready variant=$variant")
+    }
+
+    override fun onStop() {
+        unregisterReceiver(fieldsReceiver)
+        super.onStop()
+    }
+
+    companion object {
+        const val ACTION_LOG_FIELDS = "com.connor.keyboarddictate.LOG_FIELDS"
     }
 
     private fun label(text: String): TextView = TextView(this).apply {
@@ -162,6 +195,18 @@ class MultiFieldActivity : Activity() {
         inputType = if (singleLine) InputType.TYPE_CLASS_TEXT else InputType.TYPE_CLASS_TEXT or
             InputType.TYPE_TEXT_FLAG_MULTI_LINE
         if (!singleLine) minLines = 6
+    }
+
+    /** A container that hosts an editor connection: keeps the IME up and
+     *  view focus on itself while exposing no editability to accessibility
+     * ; the "focus on the wrapper" editor-surface shape. */
+    private class EditorContainer(context: Context) : android.widget.FrameLayout(context) {
+        override fun onCheckIsTextEditor(): Boolean = true
+
+        override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+            outAttrs.inputType = EditorInfo.TYPE_CLASS_TEXT
+            return BaseInputConnection(this, false)
+        }
     }
 
     /**

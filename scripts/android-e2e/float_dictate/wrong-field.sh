@@ -56,10 +56,11 @@ enable_a11y
 
 # ---------------------------------------------------------------- helpers
 logcat_i() {
-  adb_e logcat -d -s KeyboardDictate:I | tr -d '\r' || true
+  adb_e logcat -d -s KeyboardDictate:I Harness:I | tr -d '\r' || true
 }
-save_log() { # NAME; full service log into the artifacts
+save_log() { # NAME; full service + device log into the artifacts
   logcat_i >"$E2E_OUT/$1.log" || true
+  adb_e logcat -d -v time >"$E2E_OUT/$1-full.log" || true
 }
 wait_log() { # EREGEX [TIMEOUT_S]; poll logcat until the pattern shows
   local pat="$1" timeout="${2:-75}" i logs
@@ -96,41 +97,6 @@ wait_mic_button() { # [TIMEOUT_S]
 tap_mic() {
   read -r X1 Y1 X2 Y2 <<<"$RECT"
   adb_e shell input tap "$(((X1 + X2) / 2))" "$(((Y1 + Y2) / 2))"
-}
-tap_resid() { # RES-ID-SUFFIX; tap the center of the node with that resource id
-  local center
-  center=$(e2e_dump | RESID="$PKG:id/$1" python3 -c '
-import os, re, sys
-resid = os.environ["RESID"]
-for node in re.finditer(r"<node [^>]*>", sys.stdin.read()):
-    tag = node.group(0)
-    rm = re.search(r"resource-id=\"([^\"]*)\"", tag)
-    if not rm or rm.group(1) != resid:
-        continue
-    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
-    if not bm:
-        continue
-    x1, y1, x2, y2 = map(int, bm.groups())
-    print((x1 + x2) // 2, (y1 + y2) // 2)
-    break
-else:
-    sys.exit(f"no node with resource-id {resid}")
-')
-  adb_e shell input tap $center
-}
-field_text() { # RES-ID-SUFFIX -> the node's text attribute ("" when empty)
-  e2e_dump | RESID="$PKG:id/$1" python3 -c '
-import os, re, sys
-resid = os.environ["RESID"]
-for node in re.finditer(r"<node [^>]*>", sys.stdin.read()):
-    tag = node.group(0)
-    rm = re.search(r"resource-id=\"([^\"]*)\"", tag)
-    if not rm or rm.group(1) != resid:
-        continue
-    tm = re.search(r"text=\"([^\"]*)\"", tag)
-    print(tm.group(1) if tm else "")
-    break
-'
 }
 
 # ---------------------------------------------------------------- seeding
@@ -235,21 +201,26 @@ leg() { # VARIANT POSTURE
   local variant="$1" posture="$2"
   echo "== leg $variant $posture"
   adb_e logcat -c
+  # The harness focuses the Body and raises the IME itself; no injected
+  # tap and no uiautomator dump anywhere in the leg: a dump rebinds the
+  # accessibility service under test mid-leg and can leave the fresh-boot
+  # mic overlay dead (runs on this rig died exactly there).
   adb_e shell am start -f 0x10008000 \
     -n "$PKG/$PKG.MultiFieldActivity" --es variant "$variant" >/dev/null
-  e2e_wait_text "DHL eCommerce Tracking Status Update" 20
+  if ! wait_log "ready variant=$variant" 30; then
+    save_log "fail-$variant-$posture-no-launch"
+    e2e_screenshot "fail-$variant-$posture-no-launch"
+    echo "harness never reported ready ($variant $posture)" >&2
+    return 1
+  fi
 
-  # Cursor into the Body (the field under test), like tapping into a reply.
-  case "$variant" in
-    a) tap_resid harness_body ;;
-    *) tap_resid harness_body_editor ;;
-  esac
-
-  if ! wait_mic_button 20; then
+  if ! wait_mic_button 30; then
+    save_log "fail-$variant-$posture-no-mic"
     e2e_screenshot "fail-$variant-$posture-no-mic"
     echo "mic button did not appear over the harness body ($variant $posture)" >&2
     return 1
   fi
+  sleep 2
   e2e_screenshot "$variant-$posture-recording"
   e2e_assert_status_bar_legible "$E2E_OUT/$variant-$posture-recording.png" "$variant-$posture-recording"
 
@@ -265,48 +236,55 @@ leg() { # VARIANT POSTURE
   e2e_assert_status_bar_legible "$E2E_OUT/$variant-$posture-after.png" "$variant-$posture-after"
   sleep 1
 
-  local subject body on_screen
-  subject=$(field_text harness_subject)
-  body=$(field_text harness_body)
-  if e2e_text_on_screen "$MARKER"; then on_screen=yes; else on_screen=no; fi
+  # Field readout over logcat (no uiautomator dumps; see above).
+  adb_e shell am broadcast -a "$PKG.LOG_FIELDS" >/dev/null
+  if ! wait_log 'fields variant=' 15; then
+    echo "harness never reported fields ($variant $posture)" >&2
+    return 1
+  fi
+  local fields_line
+  fields_line=$(logcat_i | grep -E 'fields variant=' | tail -1)
+  save_log "$variant-$posture-fields"
 
+  local subject_body_err=0
   case "$variant" in
     a)
-      if printf '%s' "$subject" | grep -qF "$MARKER"; then
-        echo "BUG: dictation landed in the SUBJECT ($variant $posture): $subject" >&2
-        return 1
-      fi
-      if ! printf '%s' "$body" | grep -qF "$MARKER"; then
-        echo "BUG: dictation never reached the focused BODY ($variant $posture): [$body]" >&2
-        return 1
-      fi
+      printf '%s' "$fields_line" | grep -qE 'subject=\[Re: DHL eCommerce Tracking Status Update\]' || {
+        echo "BUG: subject changed ($variant $posture): $fields_line" >&2
+        subject_body_err=1
+      }
+      printf '%s' "$fields_line" | grep -qE "body=\[.*$MARKER" || {
+        echo "BUG: dictation never reached the focused BODY ($variant $posture): $fields_line" >&2
+        subject_body_err=1
+      }
       ;;
     b)
-      if printf '%s' "$subject" | grep -qF "$MARKER"; then
-        echo "BUG: dictation landed in the SUBJECT ($variant $posture): $subject" >&2
-        return 1
-      fi
-      if [ "$on_screen" = yes ]; then
-        echo "BUG: dictation text visible somewhere on screen ($variant $posture)" >&2
-        return 1
-      fi
+      printf '%s' "$fields_line" | grep -qE 'subject=\[Re: DHL eCommerce Tracking Status Update\]' || {
+        echo "BUG: dictation landed in the SUBJECT ($variant $posture): $fields_line" >&2
+        subject_body_err=1
+      }
+      printf '%s' "$fields_line" | grep -qE "body=\[\]" || {
+        echo "BUG: opaque body received text somehow ($variant $posture): $fields_line" >&2
+        subject_body_err=1
+      }
       wait_log 'copied to clipboard for manual paste' 10 || {
         echo "BUG: unreachable target did not fall back to the clipboard ($variant $posture)" >&2
-        return 1
+        subject_body_err=1
       }
       ;;
     c)
-      if printf '%s' "$subject" | grep -qF "$MARKER"; then
-        echo "BUG: dictation landed in the SUBJECT ($variant $posture): $subject" >&2
-        return 1
-      fi
-      if ! printf '%s' "$body" | grep -qF "$MARKER"; then
-        echo "BUG: dictation never reached the editable body wrapper ($variant $posture): [$body]" >&2
-        return 1
-      fi
+      printf '%s' "$fields_line" | grep -qE 'subject=\[Re: DHL eCommerce Tracking Status Update\]' || {
+        echo "BUG: dictation landed in the SUBJECT ($variant $posture): $fields_line" >&2
+        subject_body_err=1
+      }
+      printf '%s' "$fields_line" | grep -qE "body=\[.*$MARKER" || {
+        echo "BUG: dictation never reached the editable body wrapper ($variant $posture): $fields_line" >&2
+        subject_body_err=1
+      }
       ;;
   esac
-  echo "leg $variant $posture OK (subject: ${subject:0:48}...)"
+  if [ "$subject_body_err" = 0 ]; then echo "leg $variant $posture OK"; fi
+  return "$subject_body_err"
 }
 
 FAILED=0

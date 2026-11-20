@@ -404,6 +404,7 @@ class DictateAccessibilityService : AccessibilityService() {
             }
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPress)
+                Log.i(TAG, "button touch up dragging=$dragging moved=$movedPastSlop")
                 if (dragging) {
                     moveDraggedButton(event.rawX - downRawX, event.rawY - downRawY)
                     persistDraggedSpot()
@@ -463,6 +464,7 @@ class DictateAccessibilityService : AccessibilityService() {
     }
 
     private fun onMicTapped() {
+        Log.i(TAG, "mic tapped phase=$phase")
         when (phase) {
             Phase.IDLE -> startRecording()
             Phase.RECORDING -> stopAndTranscribe()

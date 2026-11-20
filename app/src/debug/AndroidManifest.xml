@@ -9,6 +9,6 @@
             android:name=".MultiFieldActivity"
             android:exported="true"
             android:label="Multi-field compose"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize|stateVisible" />
     </application>
 </manifest>

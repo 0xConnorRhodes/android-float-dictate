@@ -7,4 +7,5 @@
     <item type="id" name="harness_subject" />
     <item type="id" name="harness_body" />
     <item type="id" name="harness_body_editor" />
+    <item type="id" name="harness_body_inner" />
 </resources>
