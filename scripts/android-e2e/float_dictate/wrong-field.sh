@@ -237,7 +237,7 @@ leg() { # VARIANT POSTURE
   local variant="$1" posture="$2"
   echo "== leg $variant $posture"
   adb_e logcat -c
-  adb_e shell am start --activity-clear-task --activity-new-task \
+  adb_e shell am start -f 0x10008000 \
     -n "$PKG/$PKG.MultiFieldActivity" --es variant "$variant" >/dev/null
   e2e_wait_text "DHL eCommerce Tracking Status Update" 20
 
