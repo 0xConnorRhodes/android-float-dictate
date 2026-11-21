@@ -14,8 +14,8 @@
 #       NOT spill into the Subject; with no reachable target the text goes
 #       to the clipboard fallback (the recorded Gmail failure shape -
 #       before the fix the Subject got the text).
-#   c; editable ancestor: the focused editor lives inside an editable
-#       EditText wrapper; the dictation must land in that wrapper.
+#   c; focused editor container hosting the IME connection itself with an
+#       editable field inside; the dictation must land in that field.
 #
 # Every leg runs unfolded AND folded on the fold AVD, with screenshots and
 # the standard status-bar legibility check in both postures.
@@ -27,39 +27,11 @@ adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.RECORD_AUDIO
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 adb_e shell settings put secure show_ime_with_hard_keyboard 1
+# A running app process caches shared_prefs from before the seeding below
+# (the service binds at enable time), so restart it cold first. The a11y
+# setting is re-applied by enable_a11y afterwards.
+adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
 
-enable_a11y() {
-  local comp="$PKG/$PKG.DictateAccessibilityService"
-  local cur next i
-  # On a freshly booted AVD the settings-put does not always reach the
-  # bound service: AccessibilityManagerService can process it before the
-  # user-unlock pass and then never binds. Verify the BIND (service
-  # connected in logcat), not just the setting, and toggle to re-trigger.
-  for i in 1 2 3 4 5 6 7 8; do
-    cur=$(adb_e shell settings get secure enabled_accessibility_services | tr -d '\r')
-    if [ -z "$cur" ] || [ "$cur" = "null" ] || [ "$cur" = "none" ]; then
-      next="$comp"
-    else
-      case "$cur" in
-        *"$comp"*) next="$cur" ;;
-        *) next="$cur:$comp" ;;
-      esac
-    fi
-    adb_e logcat -c
-    adb_e shell settings put secure enabled_accessibility_services "$next"
-    adb_e shell settings put secure accessibility_enabled 1
-    sleep 2
-    if adb_e logcat -d -s KeyboardDictate:I 2>/dev/null | tr -d '\r' | grep -q 'service connected'; then
-      return 0
-    fi
-    # Toggle off and back on to re-trigger the bind.
-    adb_e shell settings put secure enabled_accessibility_services none
-    sleep 1
-  done
-  echo "accessibility service never bound (setting: $cur)" >&2
-  exit 1
-}
-enable_a11y
 
 # ---------------------------------------------------------------- helpers
 logcat_i() {
@@ -159,6 +131,38 @@ adb_e push "$WORKDIR/repro.wav" /data/local/tmp/kd-fixture.wav >/dev/null
 adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs files && rm -f files/e2e-fixture.m4a && cp /data/local/tmp/kd-settings.xml shared_prefs/settings.xml && cp /data/local/tmp/kd-fixture.wav files/e2e-fixture.wav && touch files/e2e-use-fixture'" >/dev/null
 adb_e shell rm -f /data/local/tmp/kd-settings.xml /data/local/tmp/kd-fixture.wav
 
+enable_a11y() {
+  local comp="$PKG/$PKG.DictateAccessibilityService"
+  local cur next i
+  # On a freshly booted AVD the settings-put does not always reach the
+  # bound service: AccessibilityManagerService can process it before the
+  # user-unlock pass and then never binds. Verify the BIND (service
+  # connected in logcat), not just the setting, and toggle to re-trigger.
+  for i in 1 2 3 4 5 6 7 8; do
+    cur=$(adb_e shell settings get secure enabled_accessibility_services | tr -d '\r')
+    if [ -z "$cur" ] || [ "$cur" = "null" ] || [ "$cur" = "none" ]; then
+      next="$comp"
+    else
+      case "$cur" in
+        *"$comp"*) next="$cur" ;;
+        *) next="$cur:$comp" ;;
+      esac
+    fi
+    adb_e logcat -c
+    adb_e shell settings put secure enabled_accessibility_services "$next"
+    adb_e shell settings put secure accessibility_enabled 1
+    sleep 2
+    if adb_e logcat -d -s KeyboardDictate:I 2>/dev/null | tr -d '\r' | grep -q 'service connected'; then
+      return 0
+    fi
+    # Toggle off and back on to re-trigger the bind.
+    adb_e shell settings put secure enabled_accessibility_services none
+    sleep 1
+  done
+  echo "accessibility service never bound (setting: $cur)" >&2
+  exit 1
+}
+enable_a11y
 # ---------------------------------------------------------------- posture
 if ! adb_e shell cmd device_state print-state >/dev/null 2>&1; then
   echo "this AVD has no device-state service (not a foldable profile)" >&2
