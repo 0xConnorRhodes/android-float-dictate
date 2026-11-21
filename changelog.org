@@ -2,6 +2,32 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
+* Dictation no longer lands in the wrong field on multi-field screens
+<2026-11-20 Fri>
+
+In Gmail compose, dictated text was appended to the Subject line while
+the cursor sat in the email body; the field directly above the focused
+one got the text. The target picker walked the screen and took the first
+editable field it found whenever the field holding the cursor did not
+look writable to accessibility (a rich-text editor exposes no editability
+and no text actions). With a single field on screen that fallback picked
+the right field by accident, which is why only multi-field screens like
+Gmail compose were hit.
+
+The focused field now owns the decision: it is used directly, or through
+an editable child, or through the nearest editable parent. When the
+focused field cannot be written at all, the dictation goes to the
+clipboard fallback instead of being written into a neighboring field, and
+the notice says so. The keyboard's own fields are never a target.
+
+Reproduced before the fix with a Gmail-compose-like harness (fixture
+dictations, fold AVD, folded and unfolded): the transcript landed in the
+Subject every time. After the fix it lands in the focused field in every
+harness shape, an unreachable focused field keeps the text on the
+clipboard without touching the Subject, dictation into the Notes editor
+still lands at the caret with no viewport jump, and the Notes insert
+driver regression passes unchanged.
+
 * Dictation no longer lands at the wrong position or vanishes in Compose text fields
 <2026-11-16 Sun>
 
