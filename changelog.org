@@ -2,7 +2,7 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
-* Template editor: Save is always on screen, no scrolling to reach it
+* v15: Template editor: Save is always on screen, no scrolling to reach it
 <2026-11-26 Thu>
 
 Gardening pass (overlay controls fully visible without scrolling):
