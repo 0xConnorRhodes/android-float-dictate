@@ -154,6 +154,9 @@ e2e_scroll_to_text "New template"
 e2e_screenshot 01-card
 e2e_tap_text "New template"
 e2e_wait_text "Template name" 10
+# Overlay reachability (lib.sh): Save is the dialog's primary action and
+# must be fully on screen with no scrolling before any typing.
+e2e_assert_fully_visible "Save"
 e2e_screenshot 02-editor-new
 tap_and_type "Template name" "E2E%sTemp"
 tap_and_type "Template prompt" "Fix%sup%se2e%stext."

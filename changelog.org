@@ -2,6 +2,17 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
+* Template editor: Save is always on screen, no scrolling to reach it
+<2026-11-26 Thu>
+
+Gardening pass (overlay controls fully visible without scrolling):
+the template editor put every control, Save included, in one
+scrolling column, so at large font scales Save sat below the fold.
+Only the fields scroll now (a weight(1f, fill = false) inner column);
+the Delete/Duplicate/Restore row and the Cancel/Save row are fixed
+below it. template-editor.sh asserts Save with lib.sh's
+e2e_assert_fully_visible before typing.
+
 * Dictation no longer lands in the wrong field on multi-field screens
 <2026-11-20 Fri>
 

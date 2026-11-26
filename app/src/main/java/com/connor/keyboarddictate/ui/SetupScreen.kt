@@ -758,12 +758,22 @@ private fun TemplateEditorDialog(
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
+            // Only the fields scroll (weight, fill = false: the column sizes
+            // to its content and only shrinks when the dialog runs out of
+            // room). The action rows below stay outside the scroll region,
+            // so Save is always fully on screen without scrolling. Save
+            // used to sit at the bottom of one verticalScroll column and
+            // needed a scroll to reach at large font scales.
             Column(
-                modifier = Modifier
-                    .padding(horizontal = 20.dp, vertical = 16.dp)
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                 Text(
                     if (template == null) "New template" else "Edit template",
                     style = MaterialTheme.typography.titleMedium,
@@ -799,6 +809,7 @@ private fun TemplateEditorDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
