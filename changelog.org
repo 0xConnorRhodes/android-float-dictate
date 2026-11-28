@@ -2,6 +2,25 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
+* v16: Word replacements: deterministic fixes before proofreading
+<2026-11-28 Sat>
+
+Deterministic (non-LLM) word replacements.
+A rule is one correct term plus its mistranscribed variants; every
+whole-word, case-insensitive occurrence of a variant is replaced with
+the correct term exactly as written. Replacements run on the raw
+transcript first, then dedupe and the LLM proofread; they also apply
+when proofreading is off, so the replaced text is what gets inserted.
+The list starts empty; rules are added on the phone and sync with
+the templates.
+
+The Proofreading tab gains a Word replacements card listing every
+rule with its variants, with add, edit (correct term and variants),
+and delete in an editor dialog whose Save is always on screen.
+Rules live local-first on the phone and sync as one doc in the same
+CouchDB database as the templates (float-dictate-templates, doc id
+=replacements=), so they survive reinstalls and sync across phones.
+
 * v15: Template editor: Save is always on screen, no scrolling to reach it
 <2026-11-26 Thu>
 

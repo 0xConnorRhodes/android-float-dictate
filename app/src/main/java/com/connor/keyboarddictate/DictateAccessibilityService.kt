@@ -571,8 +571,9 @@ class DictateAccessibilityService : AccessibilityService() {
                             // throws; it returns the raw transcript on any failure.
                             if (raw.isBlank()) raw
                             else {
-                                Proofreader.clean(
-                                    TranscriptDedupe.collapse(raw),
+                                Proofreader.process(
+                                    raw,
+                                    WordReplacements.cached(this@DictateAccessibilityService),
                                     Templates.activePrompt(this@DictateAccessibilityService),
                                     store.proofreadModel(),
                                     store.proofreadEndpoint(),

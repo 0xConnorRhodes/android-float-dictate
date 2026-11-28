@@ -377,7 +377,7 @@ object Templates {
 
     fun templateFromDoc(doc: JSONObject): Template? {
         val id = doc.optString("_id")
-        if (id.isEmpty() || id == SETTINGS_DOC_ID) return null
+        if (id.isEmpty() || id == SETTINGS_DOC_ID || id == WordReplacements.DOC_ID) return null
         if (doc.optBoolean("_deleted")) return null // CouchDB tombstone
         return Template(
             id = id,

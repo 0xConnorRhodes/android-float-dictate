@@ -92,8 +92,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.connor.keyboarddictate.R
 import com.connor.keyboarddictate.SettingsStore
+import com.connor.keyboarddictate.ReplacementRule
 import com.connor.keyboarddictate.Template
 import com.connor.keyboarddictate.Templates
+import com.connor.keyboarddictate.WordReplacements
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -120,6 +122,8 @@ fun SetupScreen() {
     var proofreadEndpoint by remember { mutableStateOf(store.proofreadEndpoint()) }
     var editing by remember { mutableStateOf<Template?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var editingReplacement by remember { mutableStateOf<ReplacementRule?>(null) }
+    var creatingReplacement by remember { mutableStateOf(false) }
     var pickerFor by remember { mutableStateOf<String?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val ink = MaterialTheme.colorScheme.onBackground
@@ -147,6 +151,8 @@ fun SetupScreen() {
     LaunchedEffect(resumeTick) {
         Templates.refresh(context)
         Templates.sync(context)
+        WordReplacements.refresh(context)
+        WordReplacements.sync(context)
     }
 
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -317,6 +323,11 @@ fun SetupScreen() {
                         onEdit = { editing = it },
                         onCreate = { creating = true },
                         onDismissEditor = { editing = null; creating = false },
+                        editingReplacement = editingReplacement,
+                        creatingReplacement = creatingReplacement,
+                        onEditReplacement = { editingReplacement = it },
+                        onCreateReplacement = { creatingReplacement = true },
+                        onDismissReplacementEditor = { editingReplacement = null; creatingReplacement = false },
                     )
                     else -> ButtonTab(
                         ink = ink,
@@ -490,9 +501,15 @@ private fun ProofreadingTab(
     onEdit: (Template?) -> Unit,
     onCreate: () -> Unit,
     onDismissEditor: () -> Unit,
+    editingReplacement: ReplacementRule?,
+    creatingReplacement: Boolean,
+    onEditReplacement: (ReplacementRule?) -> Unit,
+    onCreateReplacement: () -> Unit,
+    onDismissReplacementEditor: () -> Unit,
 ) {
     val context = LocalContext.current
     val state by Templates.state.collectAsState()
+    val replacements by WordReplacements.state.collectAsState()
 
     PageScaffold(ink = ink, trailingClearance = true) {
         Card(
@@ -562,6 +579,41 @@ private fun ProofreadingTab(
                 )
             }
         }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Word replacements", style = MaterialTheme.typography.titleMedium, color = ink)
+                Text(
+                    "Deterministic fixes applied to every dictation before proofreading, " +
+                        "even when proofreading is off. A variant is replaced only as a whole word.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                replacements.forEach { rule ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(rule.correct, style = MaterialTheme.typography.bodyMedium, color = ink, modifier = Modifier.semantics { contentDescription = "Replacement ${rule.correct}" })
+                            Text(rule.variants.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = { onEditReplacement(rule) }, modifier = Modifier.semantics { contentDescription = "Edit replacement ${rule.correct}" }) { Text("Edit") }
+                    }
+                }
+                OutlinedButton(onClick = onCreateReplacement) { Text("New replacement") }
+                Text(
+                    "Replacements sync through CouchDB with the templates, so they survive reinstalls.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 
     when {
@@ -577,6 +629,45 @@ private fun ProofreadingTab(
             fieldColors = fieldColors,
             onDismiss = onDismissEditor,
         )
+    }
+    when {
+        creatingReplacement -> ReplacementEditorDialog(rule = null, ink = ink, fieldColors = fieldColors, onDismiss = onDismissReplacementEditor)
+        editingReplacement != null -> ReplacementEditorDialog(rule = editingReplacement, ink = ink, fieldColors = fieldColors, onDismiss = onDismissReplacementEditor)
+    }
+}
+
+@Composable
+private fun ReplacementEditorDialog(
+    rule: ReplacementRule?,
+    ink: Color,
+    fieldColors: androidx.compose.material3.TextFieldColors,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var correct by remember { mutableStateOf(rule?.correct.orEmpty()) }
+    var variantsText by remember { mutableStateOf(rule?.variants?.joinToString("\n").orEmpty()) }
+    val variants = WordReplacements.parseVariants(variantsText)
+    Dialog(onDismissRequest = onDismiss) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (rule == null) "New replacement" else "Edit replacement", style = MaterialTheme.typography.titleMedium, color = ink)
+                    OutlinedTextField(value = correct, onValueChange = { correct = it }, modifier = Modifier.fillMaxWidth().imeAware().semantics { contentDescription = "Replacement correct term" }, label = { Text("Correct term") }, singleLine = true, colors = fieldColors)
+                    OutlinedTextField(value = variantsText, onValueChange = { variantsText = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).imeAware().semantics { contentDescription = "Replacement variants" }, label = { Text("Variants, one per line") }, minLines = 4, colors = fieldColors)
+                    Text("Each variant is matched as a whole word, ignoring case, and replaced with the correct term exactly as written.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (rule != null) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { WordReplacements.deleteRule(context, rule.id); onDismiss() }) { Text("Delete") }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Button(onClick = { if (rule == null) WordReplacements.createRule(context, correct, variants) else WordReplacements.saveRule(context, rule, correct, variants); onDismiss() }, enabled = correct.isNotBlank() && variants.isNotEmpty()) { Text("Save") }
+                }
+            }
+        }
     }
 }
 

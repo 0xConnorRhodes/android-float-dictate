@@ -12,6 +12,20 @@ import android.util.Log
 object Proofreader {
     private const val TAG = "KeyboardDictate"
 
+    /** Pipeline: deterministic replacements FIRST on the raw transcript, then dedupe, then LLM proofread. When proofreading is off (prompt null) clean() returns its input, so the replaced text is what gets inserted. */
+    fun process(
+        raw: String,
+        rules: List<ReplacementRule>,
+        prompt: String?,
+        model: String,
+        endpoint: String,
+        apiKey: String,
+        chat: (ByteArray) -> String = { GroqClient.chat(endpoint, apiKey, it) },
+    ): String {
+        val replaced = WordReplacements.apply(raw, rules)
+        return clean(TranscriptDedupe.collapse(replaced), prompt, model, endpoint, apiKey, chat)
+    }
+
     fun clean(
         raw: String,
         prompt: String?,
