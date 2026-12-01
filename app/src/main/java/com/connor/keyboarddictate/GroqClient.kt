@@ -7,17 +7,38 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Groq's OpenAI-compatible transcription endpoint. The API key, model, and
- * URL come from [SettingsStore]; nothing is compiled into the app.
+ * Transcription client. By default it talks to the shared backend
+ * dictation endpoint (SettingsStore.DEFAULT_ENDPOINT), which owns the
+ * Groq daily counter and model rotation; that endpoint's dedicated
+ * token is configured in the app settings and sent as the
+ * Bearer token. A custom endpoint the user typed is called directly
+ * with the settings API key instead (the old Groq-direct behavior).
+ * The chat/proofread path below still calls Groq directly with the
+ * settings API key, unchanged.
  */
 object GroqClient {
     class Failure(val status: Int, message: String) : Exception(message)
 
-    fun transcribe(file: File, settings: SettingsStore.Settings): String {
-        val key = settings.apiKey.trim()
-        if (key.isEmpty()) throw Failure(0, "Add a Groq API key in Float Dictate settings")
-        if (!file.isFile || file.length() == 0L) throw Failure(0, "No audio to transcribe")
+    internal fun isBackendEndpoint(endpoint: String): Boolean =
+        endpoint == SettingsStore.DEFAULT_ENDPOINT ||
+            endpoint.startsWith("https://api.example.com/")
+
+    internal fun transcriptionToken(settings: SettingsStore.Settings): String {
         val endpoint = settings.endpoint.trim().ifEmpty { SettingsStore.DEFAULT_ENDPOINT }
+        return settings.apiKey.trim()
+        else settings.apiKey.trim()
+    }
+
+    fun hasTranscriptionToken(settings: SettingsStore.Settings): Boolean =
+        transcriptionToken(settings).let { it.isNotEmpty() && it != "test-secret-unavailable" }
+
+    fun transcribe(file: File, settings: SettingsStore.Settings): String {
+        val endpoint = settings.endpoint.trim().ifEmpty { SettingsStore.DEFAULT_ENDPOINT }
+        val key = transcriptionToken(settings)
+        if (key.isEmpty() || key == "test-secret-unavailable") {
+            throw Failure(0, "Add a Groq API key in Float Dictate settings")
+        }
+        if (!file.isFile || file.length() == 0L) throw Failure(0, "No audio to transcribe")
         val model = settings.model.trim().ifEmpty { SettingsStore.DEFAULT_MODEL }
         val body = multipart(model, file.readBytes(), file.name, contentType(file.name))
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
@@ -27,7 +48,7 @@ object GroqClient {
             readTimeout = 90_000
             setRequestProperty("Authorization", "Bearer $key")
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$BOUNDARY")
-            setRequestProperty("Accept", "text/plain")
+            setRequestProperty("Accept", "application/json")
             // Cloudflare rejects the bare Java client signature (error 1010).
             setRequestProperty("User-Agent", "KeyboardDictate/1 (Android)")
         }
@@ -41,9 +62,21 @@ object GroqClient {
             if (status !in 200..299) {
                 throw Failure(status, "Groq $status: ${text.take(300)}")
             }
-            return text
+            return parseTranscript(text)
         } finally {
             conn.disconnect()
+        }
+    }
+
+    /** Visible for tests. The backend (and Groq with response_format=json)
+     *  answers {"text": ...}; a plain-text body passes through as-is. */
+    internal fun parseTranscript(body: String): String {
+        val trimmed = body.trim()
+        if (!trimmed.startsWith("{")) return trimmed
+        return try {
+            JSONObject(trimmed).optString("text").trim().ifEmpty { trimmed }
+        } catch (e: Exception) {
+            trimmed
         }
     }
 
@@ -133,7 +166,7 @@ object GroqClient {
             append(model)
             append("\r\n--$BOUNDARY\r\n")
             append("Content-Disposition: form-data; name=\"response_format\"\r\n\r\n")
-            append("text")
+            append("json")
             append("\r\n--$BOUNDARY\r\n")
             append("Content-Disposition: form-data; name=\"file\"; filename=\"$filename\"\r\n")
             append("Content-Type: $mime\r\n\r\n")

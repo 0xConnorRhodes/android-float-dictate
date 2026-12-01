@@ -475,7 +475,7 @@ class DictateAccessibilityService : AccessibilityService() {
     private fun startRecording() {
         if (phase != Phase.IDLE) return
         val settings = SettingsStore(this).get()
-        if (settings.apiKey.isBlank()) {
+        if (!GroqClient.hasTranscriptionToken(settings)) {
             toast("Add a Groq API key in Float Dictate settings")
             return
         }

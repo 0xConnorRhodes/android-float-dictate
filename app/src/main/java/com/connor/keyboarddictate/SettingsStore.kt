@@ -15,7 +15,12 @@ class SettingsStore(context: Context) {
     fun get(): Settings = Settings(
         apiKey = prefs.getString(KEY_API, "") ?: "",
         model = prefs.getString(KEY_MODEL, null)?.ifBlank { null } ?: DEFAULT_MODEL,
-        endpoint = prefs.getString(KEY_ENDPOINT, null)?.ifBlank { null } ?: DEFAULT_ENDPOINT,
+        endpoint = prefs.getString(KEY_ENDPOINT, null)?.ifBlank { null }
+            // Migration: a saved pre-rotation endpoint is the old direct
+            // Groq URL; move it to the shared backend endpoint. A custom
+            // endpoint the user typed stays untouched.
+            ?.let { if (it == LEGACY_GROQ_ENDPOINT) DEFAULT_ENDPOINT else it }
+            ?: DEFAULT_ENDPOINT,
     )
 
     fun save(settings: Settings) {
@@ -142,7 +147,8 @@ class SettingsStore(context: Context) {
         private const val KEY_BTN_X = "button_x_frac"
         private const val KEY_BTN_Y = "button_y_frac"
         const val DEFAULT_MODEL = "whisper-large-v3-turbo"
-        const val DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions"
+        const val DEFAULT_ENDPOINT = "https://dictation.example.com/transcribe"
+        const val LEGACY_GROQ_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions"
         const val KEY_PROOFREAD_MODEL = "proofread_model"
         const val KEY_PROOFREAD_ENDPOINT = "proofread_endpoint"
         const val DEFAULT_PROOFREAD_MODEL = "openai/gpt-oss-20b"

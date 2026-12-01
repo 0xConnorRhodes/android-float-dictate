@@ -1,5 +1,6 @@
 package com.connor.keyboarddictate
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,5 +17,25 @@ class GroqClientTest {
         assertTrue(text.contains("audio-bytes"))
         assertFalse(text.contains("Bearer"))
         assertFalse(text.contains("api_key"))
+    }
+
+    @Test
+    fun parseTranscriptReadsBackendJsonShape() {
+        assertEquals("hello world", GroqClient.parseTranscript("{\"text\": \"hello world\"}"))
+        assertEquals("plain text", GroqClient.parseTranscript("plain text"))
+    }
+
+    @Test
+    fun backendEndpointDetection() {
+        assertTrue(GroqClient.isBackendEndpoint(SettingsStore.DEFAULT_ENDPOINT))
+        assertFalse(GroqClient.isBackendEndpoint(SettingsStore.LEGACY_GROQ_ENDPOINT))
+    }
+
+    @Test
+    fun defaultEndpointIsTheBackend() {
+        assertEquals(
+            "https://dictation.example.com/transcribe",
+            SettingsStore.DEFAULT_ENDPOINT,
+        )
     }
 }

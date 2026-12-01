@@ -33,6 +33,9 @@ android {
         // Used for the proofreading template library and the active
         // template selection (float-dictate-templates).
                         
+        // sent as the Bearer token to the backend transcription
+        // endpoint, which owns the Groq key and daily rotation.
+        
         buildConfigField(
             "String",
             "SOURCE_HASH",

@@ -2,6 +2,21 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
+* v17: Transcription goes through the shared dictation backend
+<2026-12-01 Tue>
+
+Transcription no longer calls Groq directly from the phone. The
+default endpoint is now the shared dictation endpoint on
+api.example.com, which counts Groq requests per day and rotates
+models (whisper-large-v3-turbo for the first 100 requests of the day,
+whisper-large-v3 for the next 100, paid turbo after that), so a
+free-tier cap no longer breaks dictation. The app sends the
+endpoint's baked-in token; a saved copy of the old direct Groq
+endpoint is migrated automatically. The endpoint stays a setting,
+and a custom endpoint is still called directly with the settings API
+key. Proofreading still calls Groq chat completions directly,
+unchanged.
+
 * v16: Word replacements: deterministic fixes before proofreading
 <2026-11-28 Sat>
 
