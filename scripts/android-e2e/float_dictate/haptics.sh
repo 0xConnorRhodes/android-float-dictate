@@ -72,11 +72,10 @@ run_pass() { # TAG
   sleep 1
   e2e_scroll_to_text "Show keyboard"
   e2e_tap_text "Show keyboard"
-  rect=""; local prev_rect=""
+  rect=""
   for i in $(seq 1 25); do
     rect=$(button_rect)
-    if [ -n "$rect" ] && [ "$rect" = "$prev_rect" ] && ime_shown; then break; fi
-    prev_rect="$rect"
+    if [ -n "$rect" ] && ime_shown; then break; fi
     sleep 1
   done
   if [ -z "$rect" ]; then echo "button did not appear ($tag)" >&2; exit 1; fi
