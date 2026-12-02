@@ -2,6 +2,35 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
+* v19: Recording starts instantly on tap
+<2026-12-02 Wed>
+
+Tapping the mic used to wait one to two seconds before recording
+started, and the button gave no sign of life until then. The whole
+start chain ran after the tap: settings and permission checks, the
+foreground-service step, the audio-focus request, and creating,
+configuring, and preparing the recorder. Measured on the e2e
+emulator, the tap-to-painted path took 1,511 ms (checks 13 ms,
+foreground 85 ms, audio focus 63 ms, recorder create and configure
+357 ms, prepare 14 ms, recorder start 912 ms, paint 64 ms).
+
+The recorder is now created, configured, and prepared in the
+background while the button is merely shown, along with the
+notification the foreground step needs. A tap checks the settings,
+paints the recording state and fires the single activate tick at
+once (39 to 95 ms in the same e2e runs), then only starts the
+prepared recorder; the audio-focus request, which just pauses other
+audio, is made after capture has begun instead of before it. If the
+background preparation failed, the tap falls back to the old
+synchronous setup with the same error toast, and the fixture path
+is unchanged. Timing logs for every segment stay in logcat under
+the KeyboardDictate tag. The e2e keyboard-button scenario now
+asserts the tap used the prepared recorder and painted within
+250 ms. On the emulator, which is booted with no audio device,
+MediaRecorder.start() itself still takes about a second of the
+capturing latency; that cost is the emulator's audio path, not
+setup, and the setup share of the delay is gone.
+
 * v18: Single haptic tick on activate and on stop-and-send
 <2026-12-02 Wed>
 
