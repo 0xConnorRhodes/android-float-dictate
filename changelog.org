@@ -2,6 +2,18 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
+* v18: Single haptic tick on activate and on stop-and-send
+<2026-12-02 Wed>
+
+Float Dictate now gives one single haptic tick when recording starts
+and one single haptic tick when you tap to stop and send. Nothing
+else vibrates: no double ticks, no long buzz, no haptic on any other
+action, state change, or error. The tick is the same single tick the
+other apps use for a tap confirmation (the the voice assistant attach tick:
+one 40 ms pulse through the Vibrator service), and it fires exactly
+once each time, when recording actually starts and when the
+stop-and-send tap is taken.
+
 * v17: Transcription goes through the shared dictation backend
 <2026-12-01 Tue>
 
