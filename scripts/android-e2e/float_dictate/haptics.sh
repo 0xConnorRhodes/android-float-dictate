@@ -76,6 +76,17 @@ run_pass() { # TAG
   read -r X1 Y1 X2 Y2 <<<"$rect"
   cx=$(((X1 + X2) / 2)); cy=$(((Y1 + Y2) / 2))
   echo "button rect ($tag) $rect tap center $(((X1 + X2) / 2)),$(((Y1 + Y2) / 2))"
+  # The dumpsys frame for the overlay is unreliable at the unfolded
+  # size override (it reports a small frame in the middle of the
+  # screen, not the button). The button's accessibility node
+  # (content-desc Start dictation) has the true bounds; prefer it.
+  # A dump before recording starts is safe: the rebind that cancels
+  # an in-flight dictation only matters while recording.
+  local node_center
+  if node_center=$(e2e_node_center "Start dictation" 2>/dev/null); then
+    read -r cx cy <<<"$node_center"
+    echo "button node center ($tag) $cx,$cy"
+  fi
   e2e_screenshot "01-$tag-idle"
   e2e_assert_status_bar_legible "$E2E_OUT/01-$tag-idle.png" "$tag idle"
   # Activate: one tap, recording actually starts. A tap that never
@@ -86,8 +97,6 @@ run_pass() { # TAG
   for i in $(seq 1 5); do [ "$(haptic_count activate)" = "1" ] && break; sleep 1; done
   if [ "$(haptic_count activate)" != "1" ]; then
     if ! adb_e logcat -d -s KeyboardDictate:I | grep -q "mic tapped"; then
-      rect=$(button_rect); read -r X1 Y1 X2 Y2 <<<"$rect"
-      cx=$(((X1 + X2) / 2)); cy=$(((Y1 + Y2) / 2))
       echo "activate tap missed the button ($tag); retrying at $cx,$cy"
       adb_e shell input tap "$cx" "$cy"
     fi
@@ -102,14 +111,12 @@ run_pass() { # TAG
   e2e_screenshot "02-$tag-recording"
   e2e_assert_status_bar_legible "$E2E_OUT/02-$tag-recording.png" "$tag recording"
   sleep 1
-  # Stop-and-send: second tap on the same button.
-  rect=$(button_rect); read -r X1 Y1 X2 Y2 <<<"$rect"
-  cx=$(((X1 + X2) / 2)); cy=$(((Y1 + Y2) / 2))
+  # Stop-and-send: second tap on the same button, at the same center
+  # (the button does not move between start and stop, and a dump
+  # while recording would rebind the service and cancel the take).
   adb_e shell input tap "$cx" "$cy"
   for i in $(seq 1 5); do [ "$(haptic_count stopAndSend)" = "1" ] && break; sleep 1; done
   if [ "$(haptic_count stopAndSend)" != "1" ]; then
-    rect=$(button_rect); read -r X1 Y1 X2 Y2 <<<"$rect"
-    cx=$(((X1 + X2) / 2)); cy=$(((Y1 + Y2) / 2))
     echo "stop tap may have missed ($tag); retrying at $cx,$cy"
     adb_e shell input tap "$cx" "$cy"
   fi
