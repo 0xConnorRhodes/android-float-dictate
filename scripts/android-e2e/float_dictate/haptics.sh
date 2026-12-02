@@ -50,7 +50,6 @@ haptic_count() { # LABEL
 
 run_pass() { # TAG
   local tag="$1" rect cx cy i
-  adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
   enable_a11y
   adb_e logcat -c
   e2e_launch "$PKG/.MainActivity"
@@ -97,6 +96,11 @@ run_pass() { # TAG
   fi
   e2e_screenshot "03-$tag-stopped"
   echo "haptics pass ($tag): activate=1 stopAndSend=1 waveform=[0, 40]"
+  # Leave the app with the keyboard hidden so the next pass's launch
+  # lands on the Setup screen with Show keyboard visible (a relaunch
+  # delivered to the running instance does not recreate it).
+  e2e_tap_text "Hide keyboard" >/dev/null 2>&1 || true
+  sleep 1
 }
 
 adb_e shell wm size reset >/dev/null 2>&1 || true
