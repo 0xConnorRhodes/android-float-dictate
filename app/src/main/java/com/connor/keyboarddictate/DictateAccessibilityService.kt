@@ -19,6 +19,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -474,6 +475,13 @@ class DictateAccessibilityService : AccessibilityService() {
 
     private fun startRecording() {
         if (phase != Phase.IDLE) return
+        val tTap = SystemClock.elapsedRealtimeNanos()
+        var tPrev = tTap
+        fun seg(name: String) {
+            val now = SystemClock.elapsedRealtimeNanos()
+            Log.i(TAG, "timing $name ms=${(now - tPrev) / 1_000_000} total_ms=${(now - tTap) / 1_000_000}")
+            tPrev = now
+        }
         val settings = SettingsStore(this).get()
         if (!GroqClient.hasTranscriptionToken(settings)) {
             toast("Add a Groq API key in Float Dictate settings")
@@ -485,12 +493,15 @@ class DictateAccessibilityService : AccessibilityService() {
             toast("Allow the microphone in Float Dictate")
             return
         }
+        seg("checks")
         val file = File(cacheDir, "dictate.m4a")
         if (file.exists()) file.delete()
         recordFile = file
         try {
             enterForeground()
+            seg("foreground")
             requestAudioFocus()
+            seg("audio_focus")
             val mr = MediaRecorder(this)
             mr.setAudioSource(MediaRecorder.AudioSource.MIC)
             mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
@@ -504,13 +515,17 @@ class DictateAccessibilityService : AccessibilityService() {
                     handler.post { stopAndTranscribe() }
                 }
             }
+            seg("recorder_create_configure")
             mr.prepare()
+            seg("prepare")
             mr.start()
+            seg("start")
             recorder = mr
             phase = Phase.RECORDING
             Haptics.activate(this)
             paintButton()
-            Log.i(TAG, "recording started")
+            seg("painted")
+            Log.i(TAG, "recording started tap_to_painted_ms=${(SystemClock.elapsedRealtimeNanos() - tTap) / 1_000_000}")
             if (fixtureFile() != null) handler.postDelayed(autoStop, FIXTURE_RECORD_MS)
         } catch (e: Exception) {
             Log.e(TAG, "recorder failed", e)
