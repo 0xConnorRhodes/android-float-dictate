@@ -54,11 +54,20 @@ run_pass() { # TAG
   adb_e logcat -c
   e2e_launch "$PKG/.MainActivity"
   e2e_wait_text "Float Dictate" 30
+  # A posture change recreates the activity; dumpsys can briefly report
+  # the previous posture's IME/button frames. Settle, close any stale
+  # keyboard, then open it fresh for this posture.
+  sleep 2
+  if ime_shown; then
+    e2e_tap_text "Hide keyboard" >/dev/null 2>&1 || true
+    for i in $(seq 1 10); do ime_shown || break; sleep 1; done
+  fi
   e2e_tap_text "Show keyboard"
-  rect=""
-  for i in $(seq 1 20); do
+  rect=""; local prev_rect=""
+  for i in $(seq 1 25); do
     rect=$(button_rect)
-    if [ -n "$rect" ] && ime_shown; then break; fi
+    if [ -n "$rect" ] && [ "$rect" = "$prev_rect" ] && ime_shown; then break; fi
+    prev_rect="$rect"
     sleep 1
   done
   if [ -z "$rect" ]; then echo "button did not appear ($tag)" >&2; exit 1; fi
