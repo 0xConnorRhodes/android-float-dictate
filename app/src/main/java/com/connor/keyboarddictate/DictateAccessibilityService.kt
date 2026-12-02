@@ -66,6 +66,16 @@ class DictateAccessibilityService : AccessibilityService() {
     private var buttonAdded = false
     private var foreground = false
     private var recorder: MediaRecorder? = null
+    // Pre-created, pre-prepared recorder kept ready while the button is
+    // shown, so a tap only pays MediaRecorder.start(). Guarded by
+    // prewarmLock; built on a background thread (see maybePrewarm).
+    private val prewarmLock = Any()
+    @Volatile private var preparedRecorder: MediaRecorder? = null
+    @Volatile private var preparedFile: File? = null
+    @Volatile private var prewarmInFlight = false
+    @Volatile private var prewarmFailed = false
+    @Volatile private var prewarmGeneration = 0
+    @Volatile private var prebuiltNotification: android.app.Notification? = null
     private var recordFile: File? = null
     private var audioFocusHeld = false
     private var hideRunnable: Runnable? = null
@@ -161,6 +171,7 @@ class DictateAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         SettingsStore(this).unregister(sizeListener)
+        discardPrepared()
         stopRecorderQuietly()
         abandonAudioFocus()
         leaveForeground()
@@ -280,6 +291,7 @@ class DictateAccessibilityService : AccessibilityService() {
             wm.updateViewLayout(view, lp)
         }
         appliedSizePx = size
+        if (phase == Phase.IDLE) maybePrewarm()
         if (source == "drag") return
         val line = "button shown x=$currentX y=$currentY size=$size source=$source phase=$phase"
         if (line != lastButtonLog) {
@@ -447,6 +459,8 @@ class DictateAccessibilityService : AccessibilityService() {
     }
 
     private fun hideNow() {
+        discardPrepared()
+        prewarmFailed = false
         cancelHide()
         handler.removeCallbacks(longPress)
         if (dragging) {
@@ -473,6 +487,96 @@ class DictateAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun configureRecorder(mr: MediaRecorder, file: File) {
+        mr.setAudioSource(MediaRecorder.AudioSource.MIC)
+        mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+        mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+        mr.setAudioSamplingRate(16_000)
+        mr.setAudioEncodingBitRate(64_000)
+        mr.setOutputFile(file.absolutePath)
+        mr.setMaxDuration(MAX_RECORD_MS)
+        mr.setOnInfoListener { _, what, _ ->
+            if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
+                handler.post { stopAndTranscribe() }
+            }
+        }
+    }
+
+    /**
+     * Pays the recorder setup cost while the button is merely shown, not
+     * after a tap: create + configure + prepare() on a background thread,
+     * plus the notification channel/object enterForeground() needs. The
+     * baseline tap path measured 1,511 ms on the e2e emulator, of which
+     * create/configure was 357 ms and start() 912 ms; everything that can
+     * move off the tap path moves here. A failed prewarm is remembered
+     * for this show cycle so a broken audio device is not retried in a
+     * loop; the tap then takes the synchronous fallback in
+     * startRecording(), which keeps the old error and fixture behavior.
+     */
+    private fun maybePrewarm() {
+        if (!buttonAdded || phase != Phase.IDLE) return
+        if (preparedRecorder != null || prewarmInFlight || prewarmFailed) return
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        if (!GroqClient.hasTranscriptionToken(SettingsStore(this).get())) return
+        prewarmInFlight = true
+        val gen = ++prewarmGeneration
+        val t0 = SystemClock.elapsedRealtimeNanos()
+        scope.launch(Dispatchers.Default) {
+            var mr: MediaRecorder? = null
+            try {
+                ensureNotificationChannel()
+                prebuiltNotification = buildNotification()
+                // Warm the lazy AudioFocusRequest so its build is not on the tap path.
+                @Suppress("UNUSED_EXPRESSION") audioFocusRequest
+                val file = File(cacheDir, "dictate.m4a")
+                if (file.exists()) file.delete()
+                mr = MediaRecorder(this@DictateAccessibilityService)
+                configureRecorder(mr, file)
+                mr.prepare()
+                val ready = synchronized(prewarmLock) {
+                    if (gen == prewarmGeneration && phase == Phase.IDLE && buttonAdded) {
+                        preparedRecorder = mr
+                        preparedFile = file
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (ready) {
+                    Log.i(TAG, "timing prewarm_ready ms=${(SystemClock.elapsedRealtimeNanos() - t0) / 1_000_000}")
+                    mr = null
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "prewarm failed; tap will use the synchronous path", e)
+                synchronized(prewarmLock) { if (gen == prewarmGeneration) prewarmFailed = true }
+            } finally {
+                mr?.let { runCatching { it.reset() }; runCatching { it.release() } }
+                if (gen == prewarmGeneration) prewarmInFlight = false
+            }
+        }
+    }
+
+    private fun discardPrepared() {
+        prewarmGeneration++
+        val stale = synchronized(prewarmLock) {
+            val mr = preparedRecorder
+            preparedRecorder = null
+            preparedFile = null
+            mr
+        }
+        stale?.let { runCatching { it.reset() }; runCatching { it.release() } }
+    }
+
+    private fun takePrepared(): MediaRecorder? = synchronized(prewarmLock) {
+        val mr = preparedRecorder ?: return null
+        preparedRecorder = null
+        recordFile = preparedFile
+        preparedFile = null
+        mr
+    }
+
     private fun startRecording() {
         if (phase != Phase.IDLE) return
         val tTap = SystemClock.elapsedRealtimeNanos()
@@ -494,38 +598,42 @@ class DictateAccessibilityService : AccessibilityService() {
             return
         }
         seg("checks")
-        val file = File(cacheDir, "dictate.m4a")
-        if (file.exists()) file.delete()
-        recordFile = file
+        // Feedback at tap time, before any recorder work: exactly one
+        // activate haptic and the recording paint (v18 haptics spec).
+        phase = Phase.RECORDING
+        Haptics.activate(this)
+        paintButton()
+        seg("painted")
+        Log.i(TAG, "timing tap_to_painted_ms=${(SystemClock.elapsedRealtimeNanos() - tTap) / 1_000_000}")
         try {
             enterForeground()
             seg("foreground")
+            val prepared = takePrepared()
+            if (prepared != null) {
+                Log.i(TAG, "timing recorder path=prepared")
+                prepared.start()
+                recorder = prepared
+                seg("start")
+            } else {
+                Log.i(TAG, "timing recorder path=fallback")
+                val file = File(cacheDir, "dictate.m4a")
+                if (file.exists()) file.delete()
+                recordFile = file
+                val mr = MediaRecorder(this)
+                configureRecorder(mr, file)
+                seg("recorder_create_configure")
+                mr.prepare()
+                seg("prepare")
+                mr.start()
+                recorder = mr
+                seg("start")
+            }
+            // Focus is requested after capture has begun, not before: the
+            // request is an IPC that only pauses other audio, and paying
+            // it before start() delayed the first captured sample.
             requestAudioFocus()
             seg("audio_focus")
-            val mr = MediaRecorder(this)
-            mr.setAudioSource(MediaRecorder.AudioSource.MIC)
-            mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            mr.setAudioSamplingRate(16_000)
-            mr.setAudioEncodingBitRate(64_000)
-            mr.setOutputFile(file.absolutePath)
-            mr.setMaxDuration(MAX_RECORD_MS)
-            mr.setOnInfoListener { _, what, _ ->
-                if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
-                    handler.post { stopAndTranscribe() }
-                }
-            }
-            seg("recorder_create_configure")
-            mr.prepare()
-            seg("prepare")
-            mr.start()
-            seg("start")
-            recorder = mr
-            phase = Phase.RECORDING
-            Haptics.activate(this)
-            paintButton()
-            seg("painted")
-            Log.i(TAG, "recording started tap_to_painted_ms=${(SystemClock.elapsedRealtimeNanos() - tTap) / 1_000_000}")
+            Log.i(TAG, "recording started tap_to_capturing_ms=${(SystemClock.elapsedRealtimeNanos() - tTap) / 1_000_000}")
             if (fixtureFile() != null) handler.postDelayed(autoStop, FIXTURE_RECORD_MS)
         } catch (e: Exception) {
             Log.e(TAG, "recorder failed", e)
@@ -533,8 +641,8 @@ class DictateAccessibilityService : AccessibilityService() {
             abandonAudioFocus()
             leaveForeground()
             if (fixtureFile() != null) {
-                phase = Phase.RECORDING
-                Haptics.activate(this)
+                // Phase stays RECORDING and the tap haptic already fired:
+                // exactly one activate tick, as on the success path.
                 Log.i(TAG, "recorder unavailable; fixture will be uploaded")
                 handler.post { stopAndTranscribe() }
             } else {
@@ -1055,8 +1163,7 @@ class DictateAccessibilityService : AccessibilityService() {
         return ok
     }
 
-    private fun enterForeground() {
-        if (foreground) return
+    private fun ensureNotificationChannel() {
         val manager = NotificationManagerCompat.from(this)
         if (manager.getNotificationChannel(CHANNEL) == null) {
             manager.createNotificationChannel(
@@ -1065,11 +1172,19 @@ class DictateAccessibilityService : AccessibilityService() {
                     .build(),
             )
         }
-        val notification = NotificationCompat.Builder(this, CHANNEL)
+    }
+
+    private fun buildNotification(): android.app.Notification =
+        NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_mic)
             .setContentTitle(getString(R.string.notif_listening))
             .setOngoing(true)
             .build()
+
+    private fun enterForeground() {
+        if (foreground) return
+        ensureNotificationChannel()
+        val notification = prebuiltNotification ?: buildNotification()
         ServiceCompat.startForeground(
             this,
             NOTIF_ID,

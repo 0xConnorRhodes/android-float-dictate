@@ -213,4 +213,23 @@ if ! grep -q 'groq status=200' "$E2E_OUT/logcat.txt"; then
   echo "log did not record a Groq 200" >&2
   exit 1
 fi
+# Instant start (v19): the tap must paint the recording state and fire
+# its feedback immediately, from the recorder pre-prepared while the
+# button was shown, not after synchronous recorder setup. The painted
+# latency is asserted; tap_to_capturing is only reported, because
+# MediaRecorder.start() on the -no-audio emulator takes ~900 ms that
+# a real microphone does not (the baseline run measured the whole
+# synchronous path at 1,511 ms tap to painted).
+if ! grep -q 'timing recorder path=prepared' "$E2E_OUT/logcat.txt"; then
+  echo "tap did not use the pre-prepared recorder" >&2
+  grep 'timing' "$E2E_OUT/logcat.txt" >&2 || true
+  exit 1
+fi
+painted_ms=$(sed -n 's/.*timing tap_to_painted_ms=\([0-9]*\).*/\1/p' "$E2E_OUT/logcat.txt" | tail -1)
+if [ -z "$painted_ms" ] || [ "$painted_ms" -ge 250 ]; then
+  echo "tap-to-painted latency too high or unmeasured: ${painted_ms:-none} ms" >&2
+  exit 1
+fi
+capturing_ms=$(sed -n 's/.*recording started tap_to_capturing_ms=\([0-9]*\).*/\1/p' "$E2E_OUT/logcat.txt" | tail -1)
+echo "instant start: tap_to_painted_ms=$painted_ms tap_to_capturing_ms=${capturing_ms:-unmeasured}"
 echo "inserted transcription from Groq: $inserted"
