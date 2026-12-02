@@ -508,6 +508,7 @@ class DictateAccessibilityService : AccessibilityService() {
             mr.start()
             recorder = mr
             phase = Phase.RECORDING
+            Haptics.activate(this)
             paintButton()
             Log.i(TAG, "recording started")
             if (fixtureFile() != null) handler.postDelayed(autoStop, FIXTURE_RECORD_MS)
@@ -518,6 +519,7 @@ class DictateAccessibilityService : AccessibilityService() {
             leaveForeground()
             if (fixtureFile() != null) {
                 phase = Phase.RECORDING
+                Haptics.activate(this)
                 Log.i(TAG, "recorder unavailable; fixture will be uploaded")
                 handler.post { stopAndTranscribe() }
             } else {
@@ -530,6 +532,7 @@ class DictateAccessibilityService : AccessibilityService() {
 
     private fun stopAndTranscribe() {
         if (phase != Phase.RECORDING) return
+        Haptics.stopAndSend(this)
         handler.removeCallbacks(autoStop)
         phase = Phase.TRANSCRIBING
         paintButton()

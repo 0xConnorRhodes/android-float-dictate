@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Float Dictate haptics: activating dictation fires exactly one single
+# tick, and stop-and-send fires exactly one single tick. No other
+# FloatDictateHaptics lines. The emulator has no physical vibrator, so
+# this asserts through the app's own logcat lines (tag
+# FloatDictateHaptics, written at the moment each VibrationEffect is
+# handed to the Vibrator service, same method as wear_voice 30-haptics),
+# in both folded and unfolded postures, with status-bar legibility on
+# the screenshots. No fixture is used: a manual second tap is the
+# stop-and-send action under test.
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+PKG="${E2E_PKG:?}"
+
+adb_e shell pm grant "$PKG" android.permission.RECORD_AUDIO >/dev/null 2>&1 || true
+adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+adb_e shell settings put secure show_ime_with_hard_keyboard 1
+
+enable_a11y() {
+  local comp="$PKG/$PKG.DictateAccessibilityService"
+  local cur next
+  cur=$(adb_e shell settings get secure enabled_accessibility_services | tr -d '\r')
+  if [ -z "$cur" ] || [ "$cur" = "null" ]; then
+    next="$comp"
+  else
+    case "$cur" in
+      *"$comp"*) next="$cur" ;;
+      *) next="$cur:$comp" ;;
+    esac
+  fi
+  adb_e shell settings put secure enabled_accessibility_services "$next"
+  adb_e shell settings put secure accessibility_enabled 1
+}
+enable_a11y
+
+button_rect() {
+  local out
+  out=$(adb_e shell dumpsys window | tr -d '\r' || true)
+  printf '%s\n' "$out" | sed -nE 's/.*KeyboardDictateButton, frame=\[Rect\(([0-9]+), ([0-9]+) - ([0-9]+), ([0-9]+)\).*/\1 \2 \3 \4/p' | tail -1
+}
+ime_shown() {
+  local out
+  out=$(adb_e shell dumpsys input_method | tr -d '\r' || true)
+  case "$out" in *mInputShown=true*) return 0 ;; *) return 1 ;; esac
+}
+haptic_count() { # LABEL
+  local logs
+  logs=$(adb_e logcat -d -s FloatDictateHaptics:I | tr -d '\r' || true)
+  printf '%s\n' "$logs" | grep -c "FloatDictateHaptics: $1:" || true
+}
+
+run_pass() { # TAG
+  local tag="$1" rect cx cy i
+  adb_e logcat -c
+  e2e_launch "$PKG/.MainActivity"
+  e2e_wait_text "Float Dictate" 30
+  e2e_tap_text "Show keyboard"
+  rect=""
+  for i in $(seq 1 20); do
+    rect=$(button_rect)
+    if [ -n "$rect" ] && ime_shown; then break; fi
+    sleep 1
+  done
+  if [ -z "$rect" ]; then echo "button did not appear ($tag)" >&2; exit 1; fi
+  read -r X1 Y1 X2 Y2 <<<"$rect"
+  cx=$(((X1 + X2) / 2)); cy=$(((Y1 + Y2) / 2))
+  e2e_screenshot "01-$tag-idle"
+  e2e_assert_status_bar_legible "$E2E_OUT/01-$tag-idle.png" "$tag idle"
+  # Activate: one tap, recording actually starts.
+  adb_e shell input tap "$cx" "$cy"
+  for i in $(seq 1 15); do [ "$(haptic_count activate)" = "1" ] && break; sleep 1; done
+  if [ "$(haptic_count activate)" != "1" ]; then
+    echo "activate haptic count != 1 ($tag): $(haptic_count activate)" >&2
+    adb_e logcat -d -s FloatDictateHaptics:I KeyboardDictate:I | tail -30 >&2 || true
+    exit 1
+  fi
+  if [ "$(haptic_count stopAndSend)" != "0" ]; then echo "stop haptic fired on activate ($tag)" >&2; exit 1; fi
+  e2e_screenshot "02-$tag-recording"
+  e2e_assert_status_bar_legible "$E2E_OUT/02-$tag-recording.png" "$tag recording"
+  sleep 1
+  # Stop-and-send: second tap on the same button.
+  rect=$(button_rect); read -r X1 Y1 X2 Y2 <<<"$rect"
+  cx=$(((X1 + X2) / 2)); cy=$(((Y1 + Y2) / 2))
+  adb_e shell input tap "$cx" "$cy"
+  for i in $(seq 1 15); do [ "$(haptic_count stopAndSend)" = "1" ] && break; sleep 1; done
+  sleep 1
+  if [ "$(haptic_count stopAndSend)" != "1" ]; then
+    echo "stopAndSend haptic count != 1 ($tag): $(haptic_count stopAndSend)" >&2
+    adb_e logcat -d -s FloatDictateHaptics:I KeyboardDictate:I | tail -30 >&2 || true
+    exit 1
+  fi
+  if [ "$(haptic_count activate)" != "1" ]; then echo "extra activate haptic ($tag)" >&2; exit 1; fi
+  # Waveform must be the single tick [0, 40], never a double.
+  if ! adb_e logcat -d -s FloatDictateHaptics:I | grep -q "waveform=\[0, 40\]"; then
+    echo "haptic waveform is not the single tick [0, 40] ($tag)" >&2; exit 1
+  fi
+  e2e_screenshot "03-$tag-stopped"
+  echo "haptics pass ($tag): activate=1 stopAndSend=1 waveform=[0, 40]"
+}
+
+adb_e shell wm size reset >/dev/null 2>&1 || true
+adb_e shell wm density reset >/dev/null 2>&1 || true
+run_pass folded
+adb_e shell wm size 2076x2152; adb_e shell wm density 480
+run_pass unfolded
+adb_e shell wm size reset >/dev/null 2>&1 || true
+adb_e shell wm density reset >/dev/null 2>&1 || true
+echo "haptics OK: exactly one single tick on activate and one on stop-and-send, folded and unfolded"
