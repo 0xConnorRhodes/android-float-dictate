@@ -170,6 +170,8 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 done
 if [ "$shown" != 1 ]; then
   echo "button did not return for dictation" >&2
+  adb_e shell dumpsys input_method | tr -d '\r' | grep -E 'mInputShown|mImeWindowVis' | head -20 >&2 || true
+  logcat_i | tail -40 >&2 || true
   exit 1
 fi
 read -r X1 Y1 X2 Y2 <<<"$RECT"
