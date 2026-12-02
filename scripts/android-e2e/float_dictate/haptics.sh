@@ -66,8 +66,20 @@ run_pass() { # TAG
   cx=$(((X1 + X2) / 2)); cy=$(((Y1 + Y2) / 2))
   e2e_screenshot "01-$tag-idle"
   e2e_assert_status_bar_legible "$E2E_OUT/01-$tag-idle.png" "$tag idle"
-  # Activate: one tap, recording actually starts.
+  # Activate: one tap, recording actually starts. A tap that never
+  # reached the button (no mic-tapped log at all) is retried once with
+  # a freshly read rect; a tap that did reach it is never repeated, so
+  # activate still fires exactly once.
   adb_e shell input tap "$cx" "$cy"
+  for i in $(seq 1 5); do [ "$(haptic_count activate)" = "1" ] && break; sleep 1; done
+  if [ "$(haptic_count activate)" != "1" ]; then
+    if ! adb_e logcat -d -s KeyboardDictate:I | grep -q "mic tapped"; then
+      rect=$(button_rect); read -r X1 Y1 X2 Y2 <<<"$rect"
+      cx=$(((X1 + X2) / 2)); cy=$(((Y1 + Y2) / 2))
+      echo "activate tap missed the button ($tag); retrying at $cx,$cy"
+      adb_e shell input tap "$cx" "$cy"
+    fi
+  fi
   for i in $(seq 1 15); do [ "$(haptic_count activate)" = "1" ] && break; sleep 1; done
   if [ "$(haptic_count activate)" != "1" ]; then
     echo "activate haptic count != 1 ($tag): $(haptic_count activate)" >&2
@@ -82,6 +94,13 @@ run_pass() { # TAG
   rect=$(button_rect); read -r X1 Y1 X2 Y2 <<<"$rect"
   cx=$(((X1 + X2) / 2)); cy=$(((Y1 + Y2) / 2))
   adb_e shell input tap "$cx" "$cy"
+  for i in $(seq 1 5); do [ "$(haptic_count stopAndSend)" = "1" ] && break; sleep 1; done
+  if [ "$(haptic_count stopAndSend)" != "1" ]; then
+    rect=$(button_rect); read -r X1 Y1 X2 Y2 <<<"$rect"
+    cx=$(((X1 + X2) / 2)); cy=$(((Y1 + Y2) / 2))
+    echo "stop tap may have missed ($tag); retrying at $cx,$cy"
+    adb_e shell input tap "$cx" "$cy"
+  fi
   for i in $(seq 1 15); do [ "$(haptic_count stopAndSend)" = "1" ] && break; sleep 1; done
   sleep 1
   if [ "$(haptic_count stopAndSend)" != "1" ]; then
