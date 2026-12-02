@@ -63,6 +63,13 @@ run_pass() { # TAG
     e2e_tap_text "Hide keyboard" >/dev/null 2>&1 || true
     for i in $(seq 1 10); do ime_shown || break; sleep 1; done
   fi
+  # The previous pass may leave the Setup page scrolled down (its Hide
+  # keyboard tap scrolls to it); the scroll helper only swipes up, so
+  # pull the page back to the top first.
+  local w h i2
+  read -r w h <<<"$(e2e_disp_size)"
+  for i2 in 1 2 3; do adb_e shell input swipe $((w / 2)) $((h / 3)) $((w / 2)) $((h * 2 / 3)) 200; done
+  sleep 1
   e2e_scroll_to_text "Show keyboard"
   e2e_tap_text "Show keyboard"
   rect=""; local prev_rect=""
