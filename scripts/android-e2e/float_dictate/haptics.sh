@@ -50,6 +50,8 @@ haptic_count() { # LABEL
 
 run_pass() { # TAG
   local tag="$1" rect cx cy i
+  adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
+  enable_a11y
   adb_e logcat -c
   e2e_launch "$PKG/.MainActivity"
   e2e_wait_text "Float Dictate" 30
