@@ -84,14 +84,20 @@ run_pass() { # TAG
   echo "button rect ($tag) $rect tap center $(((X1 + X2) / 2)),$(((Y1 + Y2) / 2))"
   # The dumpsys frame for the overlay is unreliable at the unfolded
   # size override (it reports a small frame in the middle of the
-  # screen, not the button). The button's accessibility node
-  # (content-desc Start dictation) has the true bounds; prefer it.
-  # A dump before recording starts is safe: the rebind that cancels
-  # an in-flight dictation only matters while recording.
-  local node_center
-  if node_center=$(e2e_node_center "Start dictation" 2>/dev/null); then
-    read -r cx cy <<<"$node_center"
-    echo "button node center ($tag) $cx,$cy"
+  # screen, not the button). The service's own log line is the
+  # authoritative position: "button shown x=<x> y=<y> size=<n>"
+  # (top-left plus size). Use the latest one.
+  sleep 1
+  local shown bx by bs
+  shown=$(adb_e logcat -d -s KeyboardDictate:I | grep "button shown" | tail -1)
+  if [ -n "$shown" ]; then
+    bx=$(echo "$shown" | sed -nE 's/.*button shown x=([0-9]+) y=([0-9]+) size=([0-9]+).*/\1/p')
+    by=$(echo "$shown" | sed -nE 's/.*button shown x=([0-9]+) y=([0-9]+) size=([0-9]+).*/\2/p')
+    bs=$(echo "$shown" | sed -nE 's/.*button shown x=([0-9]+) y=([0-9]+) size=([0-9]+).*/\3/p')
+    if [ -n "$bx" ] && [ -n "$by" ] && [ -n "$bs" ]; then
+      cx=$((bx + bs / 2)); cy=$((by + bs / 2))
+      echo "button log center ($tag) $cx,$cy (from: $shown)"
+    fi
   fi
   e2e_screenshot "01-$tag-idle"
   e2e_assert_status_bar_legible "$E2E_OUT/01-$tag-idle.png" "$tag idle"
