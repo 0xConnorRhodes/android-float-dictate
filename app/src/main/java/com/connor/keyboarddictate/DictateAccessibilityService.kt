@@ -553,7 +553,11 @@ class DictateAccessibilityService : AccessibilityService() {
                 synchronized(prewarmLock) { if (gen == prewarmGeneration) prewarmFailed = true }
             } finally {
                 mr?.let { runCatching { it.reset() }; runCatching { it.release() } }
-                if (gen == prewarmGeneration) prewarmInFlight = false
+                // This launch is the only one that can be in flight (the
+                // guard in maybePrewarm admits one at a time), so it
+                // always clears the flag, even when discardPrepared()
+                // bumped the generation while it was working.
+                prewarmInFlight = false
             }
         }
     }
