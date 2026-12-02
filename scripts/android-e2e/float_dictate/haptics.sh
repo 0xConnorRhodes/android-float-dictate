@@ -59,9 +59,11 @@ run_pass() { # TAG
   # keyboard, then open it fresh for this posture.
   sleep 2
   if ime_shown; then
+    e2e_scroll_to_text "Hide keyboard" >/dev/null 2>&1 || true
     e2e_tap_text "Hide keyboard" >/dev/null 2>&1 || true
     for i in $(seq 1 10); do ime_shown || break; sleep 1; done
   fi
+  e2e_scroll_to_text "Show keyboard"
   e2e_tap_text "Show keyboard"
   rect=""; local prev_rect=""
   for i in $(seq 1 25); do
@@ -73,6 +75,7 @@ run_pass() { # TAG
   if [ -z "$rect" ]; then echo "button did not appear ($tag)" >&2; exit 1; fi
   read -r X1 Y1 X2 Y2 <<<"$rect"
   cx=$(((X1 + X2) / 2)); cy=$(((Y1 + Y2) / 2))
+  echo "button rect ($tag) $rect tap center $(((X1 + X2) / 2)),$(((Y1 + Y2) / 2))"
   e2e_screenshot "01-$tag-idle"
   e2e_assert_status_bar_legible "$E2E_OUT/01-$tag-idle.png" "$tag idle"
   # Activate: one tap, recording actually starts. A tap that never
@@ -127,6 +130,7 @@ run_pass() { # TAG
   # Leave the app with the keyboard hidden so the next pass's launch
   # lands on the Setup screen with Show keyboard visible (a relaunch
   # delivered to the running instance does not recreate it).
+  e2e_scroll_to_text "Hide keyboard" >/dev/null 2>&1 || true
   e2e_tap_text "Hide keyboard" >/dev/null 2>&1 || true
   sleep 1
 }
