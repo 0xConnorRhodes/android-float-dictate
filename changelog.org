@@ -2,7 +2,7 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
-* v19: Recording starts instantly on tap
+* v19: Recording starts instantly on tap (v20)
 <2026-12-02 Wed>
 
 Tapping the mic used to wait one to two seconds before recording
