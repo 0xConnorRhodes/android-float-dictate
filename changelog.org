@@ -2,7 +2,7 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
-* Transcription pinned to English
+* Transcription pinned to English (v26)
 <2026-12-11 Fri>
 
 Dictation is now always transcribed as English. The transcription
