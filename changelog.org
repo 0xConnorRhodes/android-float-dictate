@@ -2,6 +2,19 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
+* Transcription pinned to English
+<2026-12-11 Fri>
+
+Dictation is now always transcribed as English. The transcription
+request used to leave the language unset, leaving Whisper to
+auto-detect it, and on short clips the detection could go wrong: a
+couple of words could come back transcribed in an unrelated language
+entirely. Every transcription request from the app now pins the
+language to English, including when a custom endpoint is set in
+settings. The default backend endpoint already pinned English
+server-side and ignores the client's language field. Proofreading is
+unchanged.
+
 * v19: Recording starts instantly on tap (v20)
 <2026-12-02 Wed>
 
