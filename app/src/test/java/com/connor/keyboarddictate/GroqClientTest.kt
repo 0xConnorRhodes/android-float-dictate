@@ -7,11 +7,12 @@ import org.junit.Test
 
 class GroqClientTest {
     @Test
-    fun multipartCarriesModelAndAudioButNotAKey() {
+    fun multipartCarriesModelLanguageAudioButNotAKey() {
         val body = GroqClient.multipart("whisper-large-v3-turbo", "audio-bytes".encodeToByteArray(), "dictate.m4a")
         val text = body.decodeToString()
         assertTrue(text.contains("name=\"model\""))
         assertTrue(text.contains("whisper-large-v3-turbo"))
+        assertTrue(text.contains("name=\"language\"\r\n\r\nen\r\n"))
         assertTrue(text.contains("name=\"response_format\""))
         assertTrue(text.contains("filename=\"dictate.m4a\""))
         assertTrue(text.contains("audio-bytes"))

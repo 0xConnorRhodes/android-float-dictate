@@ -153,7 +153,10 @@ object GroqClient {
         null
     }
 
-    /** Visible for tests. Does not include the API key. */
+    /** Visible for tests. Does not include the API key. language=en pins
+     *  decoding to English on the Groq-direct path (no auto-detect on short
+     *  clips); the backend endpoint ignores client form fields and pins en
+     *  server-side itself. */
     internal fun multipart(
         model: String,
         audio: ByteArray,
@@ -164,6 +167,9 @@ object GroqClient {
             append("--$BOUNDARY\r\n")
             append("Content-Disposition: form-data; name=\"model\"\r\n\r\n")
             append(model)
+            append("\r\n--$BOUNDARY\r\n")
+            append("Content-Disposition: form-data; name=\"language\"\r\n\r\n")
+            append("en")
             append("\r\n--$BOUNDARY\r\n")
             append("Content-Disposition: form-data; name=\"response_format\"\r\n\r\n")
             append("json")
