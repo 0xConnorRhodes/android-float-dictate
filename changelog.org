@@ -2,6 +2,26 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
+* Split out as a standalone public repo; credentials move to on-device settings
+<2026-12-14 Sun>
+
+The app now ships with nothing baked in. The transcription endpoint
+and its API key were compiled into every APK, and the sync server's
+credentials with them: rotating a credential meant a rebuild, and the
+URLs named one specific server. Both are now entered once in Settings
+(Dictation tab for transcription, Proofreading tab for the CouchDB
+sync server: URL, username, password, database), stored in the app's
+private preferences, and kept across updates. The sync password is
+stored encrypted with a Keystore key, backups stay off, and sync
+stays off until a server is configured. The default transcription
+endpoint is now the public transcription API, so a personal API key
+works with no endpoint typed at all.
+
+Builds sign with the machine's own debug keystore, read from a
+machine-local config file that is never committed; the build fails
+while that file is missing instead of silently building with the
+wrong install identity.
+
 * Transcription pinned to English (v26)
 <2026-12-11 Fri>
 
