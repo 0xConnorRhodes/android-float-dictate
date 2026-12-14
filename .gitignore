@@ -4,8 +4,15 @@ app/build/
 .gradle/
 captures/
 
-# Local config
+# Machine-local + never tracked (audited by the push gate)
 local.properties
+version.properties
+learnings/
+signing/
+.env
+.env.*
+*.jks
+*.keystore
 
 # IDE
 .idea/
@@ -16,7 +23,3 @@ local.properties
 # OS
 .DS_Store
 Thumbs.db
-
-# Keystore (don't ship signing keys)
-*.jks
-*.keystore
