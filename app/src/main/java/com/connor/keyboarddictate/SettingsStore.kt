@@ -9,18 +9,19 @@ import kotlin.math.roundToInt
  * the same package name and signing key, and drops it only on uninstall.
  * [android:allowBackup] is false so the API key is not copied into backups.
  */
-class SettingsStore(context: Context) {
+class SettingsStore(context: Context, private val cipher: SecretCipher = KeystoreCipher()) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun get(): Settings = Settings(
         apiKey = prefs.getString(KEY_API, "") ?: "",
         model = prefs.getString(KEY_MODEL, null)?.ifBlank { null } ?: DEFAULT_MODEL,
-        endpoint = prefs.getString(KEY_ENDPOINT, null)?.ifBlank { null }
-            // Migration: a saved pre-rotation endpoint is the old direct
-            // Groq URL; move it to the shared backend endpoint. A custom
-            // endpoint the user typed stays untouched.
-            ?.let { if (it == LEGACY_GROQ_ENDPOINT) DEFAULT_ENDPOINT else it }
-            ?: DEFAULT_ENDPOINT,
+        endpoint = prefs.getString(KEY_ENDPOINT, null)?.ifBlank { null } ?: DEFAULT_ENDPOINT,
+        couchUrl = prefs.getString(KEY_SYNC_URL, null)?.ifBlank { null } ?: "",
+        couchUser = prefs.getString(KEY_SYNC_USER, null)?.ifBlank { null } ?: "",
+        couchPassword = prefs.getString(KEY_SYNC_PASSWORD, null)?.ifBlank { null }
+            ?.let { runCatching { cipher.decrypt(it) }.getOrNull() }
+            ?: "",
+        couchDb = prefs.getString(KEY_COUCH_DB, null)?.ifBlank { null } ?: DEFAULT_COUCH_DB,
     )
 
     fun save(settings: Settings) {
@@ -28,8 +29,21 @@ class SettingsStore(context: Context) {
             .putString(KEY_API, settings.apiKey)
             .putString(KEY_MODEL, settings.model)
             .putString(KEY_ENDPOINT, settings.endpoint)
+            .putString(KEY_SYNC_URL, settings.couchUrl)
+            .putString(KEY_SYNC_USER, settings.couchUser)
+            .putString(
+                KEY_SYNC_PASSWORD,
+                if (settings.couchPassword.isBlank()) ""
+                else cipher.encrypt(settings.couchPassword),
+            )
+            .putString(KEY_COUCH_DB, settings.couchDb)
             .apply()
     }
+
+    /** True when the template/replacement sync has its server settings. */
+    fun couchConfigured(settings: Settings = get()): Boolean =
+        settings.couchUrl.isNotBlank() && settings.couchUser.isNotBlank() &&
+            settings.couchPassword.isNotBlank()
 
     fun buttonSizeDp(): Int = snapButtonDp(prefs.getInt(KEY_BTN_SIZE, DEFAULT_BUTTON_DP))
 
@@ -125,6 +139,18 @@ class SettingsStore(context: Context) {
         prefs.edit().putString(KEY_PROOFREAD_ENDPOINT, endpoint).apply()
     }
 
+    /** Update only the sync-server settings, keeping everything else. */
+    fun saveCouch(url: String, user: String, password: String, db: String) {
+        save(
+            get().copy(
+                couchUrl = url,
+                couchUser = user,
+                couchPassword = password,
+                couchDb = db,
+            )
+        )
+    }
+
     fun register(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         prefs.registerOnSharedPreferenceChangeListener(listener)
     }
@@ -133,13 +159,25 @@ class SettingsStore(context: Context) {
         prefs.unregisterOnSharedPreferenceChangeListener(listener)
     }
 
-    data class Settings(val apiKey: String, val model: String, val endpoint: String)
+    data class Settings(
+        val apiKey: String,
+        val model: String,
+        val endpoint: String,
+        val couchUrl: String = "",
+        val couchUser: String = "",
+        val couchPassword: String = "",
+        val couchDb: String = DEFAULT_COUCH_DB,
+    )
 
     companion object {
         const val PREFS = "settings"
         const val KEY_API = "api_key"
         const val KEY_MODEL = "model"
         const val KEY_ENDPOINT = "endpoint"
+        const val KEY_SYNC_URL = "sync_url"
+        const val KEY_SYNC_USER = "sync_user"
+        const val KEY_SYNC_PASSWORD = "sync_password_enc"
+        const val KEY_COUCH_DB = "couch_db"
         const val KEY_BTN_SIZE = "button_size_dp"
         const val KEY_BTN_BG = "button_bg_color"
         const val KEY_BTN_FG = "button_fg_color"
@@ -147,8 +185,8 @@ class SettingsStore(context: Context) {
         private const val KEY_BTN_X = "button_x_frac"
         private const val KEY_BTN_Y = "button_y_frac"
         const val DEFAULT_MODEL = "whisper-large-v3-turbo"
-        const val DEFAULT_ENDPOINT = "https://dictation.example.com/transcribe"
-        const val LEGACY_GROQ_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions"
+        const val DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions"
+        const val DEFAULT_COUCH_DB = "float-dictate-templates"
         const val KEY_PROOFREAD_MODEL = "proofread_model"
         const val KEY_PROOFREAD_ENDPOINT = "proofread_endpoint"
         const val DEFAULT_PROOFREAD_MODEL = "openai/gpt-oss-20b"

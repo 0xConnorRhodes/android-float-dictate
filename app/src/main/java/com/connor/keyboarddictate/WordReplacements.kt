@@ -29,16 +29,17 @@ data class ReplacementRule(
 )
 
 /**
- * Deterministic word replacements, modeled on Local-first in
+ * Deterministic word replacements. Local-first in
  * SharedPreferences file "replacements", synced as ONE doc
  * (id "replacements") in the same CouchDB database as Templates
- * (float-dictate-templates), so the list survives reinstalls and syncs
- * across phones and dictation never blocks on the server.
+ * (the default database name is Templates.DEFAULT_DB), so the list
+ * survives reinstalls and syncs across phones and dictation never
+ * blocks on the server.
  * Templates.templateFromDoc ignores this doc id.
  */
 object WordReplacements {
     const val DOC_ID = "replacements"
-    const val DB = Templates.DB
+    const val DB = Templates.DEFAULT_DB
     private const val TAG = "KeyboardDictate"
     private const val MAX_RETRIES = 3
     private const val PREFS = "replacements"
@@ -127,25 +128,29 @@ object WordReplacements {
     }
 
     private suspend fun syncOnce(context: Context) = withContext(Dispatchers.IO) {
-        val couch = Couch()
+        val store = SettingsStore(context)
+        val settings = store.get()
+        if (!store.couchConfigured(settings)) return@withContext
+        val couch = Couch(settings.couchUrl, settings.couchUser, settings.couchPassword)
+        val db = settings.couchDb.ifBlank { DB }
         val prefs = prefs(context)
-        runCatching { couch.ensureDb(DB) }
+        runCatching { couch.ensureDb(db) }
         if (prefs.getBoolean(KEY_DIRTY, false)) {
             var tries = 0
             while (tries < MAX_RETRIES) {
                 tries++
                 try {
-                    val existing = runCatching { couch.get(DB, DOC_ID) }.getOrNull()
+                    val existing = runCatching { couch.get(db, DOC_ID) }.getOrNull()
                     val doc = docFromRules(cached(context), prefs.getString(KEY_UPDATED, null) ?: now())
                     existing?.optString("_rev")?.takeIf { it.isNotBlank() }?.let { doc.put("_rev", it) }
-                    couch.put(DB, DOC_ID, doc)
+                    couch.put(db, DOC_ID, doc)
                     prefs.edit().putBoolean(KEY_DIRTY, false).apply()
                     break
                 } catch (e: RevConflict) { continue } catch (e: Exception) { Log.w(TAG, "replacements push: ${e.message}"); break }
             }
         }
         if (!prefs.getBoolean(KEY_DIRTY, false)) {
-            val remote = runCatching { couch.get(DB, DOC_ID) }.getOrNull() ?: return@withContext
+            val remote = runCatching { couch.get(db, DOC_ID) }.getOrNull() ?: return@withContext
             val remoteRules = rulesFromDoc(remote) ?: return@withContext
             val remoteUpdated = remote.optString("updated_at")
             val localUpdated = prefs.getString(KEY_UPDATED, null) ?: ""

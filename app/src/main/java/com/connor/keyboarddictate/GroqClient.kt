@@ -7,36 +7,22 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Transcription client. By default it talks to the shared backend
- * dictation endpoint (SettingsStore.DEFAULT_ENDPOINT), which owns the
- * Groq daily counter and model rotation; that endpoint's dedicated
- * token is configured in the app settings and sent as the
- * Bearer token. A custom endpoint the user typed is called directly
- * with the settings API key instead (the old Groq-direct behavior).
- * The chat/proofread path below still calls Groq directly with the
- * settings API key, unchanged.
+ * Transcription client. Talks to the endpoint configured in settings
+ * (SettingsStore.DEFAULT_ENDPOINT is Groq's public transcription API);
+ * the configured API key is sent as the Bearer credential. The
+ * chat/proofread path uses the same key.
  */
 object GroqClient {
     class Failure(val status: Int, message: String) : Exception(message)
 
-    internal fun isBackendEndpoint(endpoint: String): Boolean =
-        endpoint == SettingsStore.DEFAULT_ENDPOINT ||
-            endpoint.startsWith("https://api.example.com/")
-
-    internal fun transcriptionToken(settings: SettingsStore.Settings): String {
-        val endpoint = settings.endpoint.trim().ifEmpty { SettingsStore.DEFAULT_ENDPOINT }
-        return settings.apiKey.trim()
-        else settings.apiKey.trim()
-    }
-
     fun hasTranscriptionToken(settings: SettingsStore.Settings): Boolean =
-        transcriptionToken(settings).let { it.isNotEmpty() && it != "test-secret-unavailable" }
+        settings.apiKey.trim().isNotEmpty()
 
     fun transcribe(file: File, settings: SettingsStore.Settings): String {
         val endpoint = settings.endpoint.trim().ifEmpty { SettingsStore.DEFAULT_ENDPOINT }
-        val key = transcriptionToken(settings)
-        if (key.isEmpty() || key == "test-secret-unavailable") {
-            throw Failure(0, "Add a Groq API key in Float Dictate settings")
+        val key = settings.apiKey.trim()
+        if (key.isEmpty()) {
+            throw Failure(0, "Add a transcription API key in Float Dictate settings")
         }
         if (!file.isFile || file.length() == 0L) throw Failure(0, "No audio to transcribe")
         val model = settings.model.trim().ifEmpty { SettingsStore.DEFAULT_MODEL }

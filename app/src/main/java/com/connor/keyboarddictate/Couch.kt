@@ -9,18 +9,19 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * Minimal CouchDB REST client for `couch.example.com`. Used by [Templates]
- * for the proofreading template library and the active-template selection.
+ * Minimal CouchDB REST client for the user-configured sync server
+ * (entered in settings). Used by [Templates] for the proofreading
+ * template library and the active-template selection, and by
+ * [WordReplacements] for the replacement rules.
  *
- * typed by the user. All calls are suspend and run on Dispatchers.IO.
- * Same surface as the health app's client (find/allDocs/ensureDb/get/put/
- * delete, [RevConflict] for 409 retries), written in this app's existing
- * HttpURLConnection style; see GroqClient; so no new HTTP dependency.
+ * Auth is HTTP Basic with the credentials from settings. All calls
+ * are suspend and run on Dispatchers.IO. Written in this app's
+ * HttpURLConnection style (see GroqClient), so no new HTTP dependency.
  */
 class Couch(
-    url: String = "",
-    private val user: String = "",
-    private val password: String = "",
+    url: String,
+    private val user: String,
+    private val password: String,
 ) {
     private val base = url.trimEnd('/')
 
@@ -121,7 +122,7 @@ class Couch(
             if (hasBody) doOutput = true
             connectTimeout = 15_000
             readTimeout = 30_000
-            // Same signature GroqClient sends; couch.example.com sits behind a proxy.
+            // Same signature GroqClient sends; some proxies reject the bare Java client.
             setRequestProperty("User-Agent", "KeyboardDictate/1 (Android)")
             setRequestProperty("Authorization", basic())
             setRequestProperty("Accept", "application/json")

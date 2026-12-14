@@ -20,7 +20,7 @@ import org.json.JSONObject
 
 /**
  * One proofreading template: a name plus the system prompt sent with every
- * proofread call. Stored in CouchDB (`float-dictate-templates`, one doc per
+ * proofread call. Stored in the user's CouchDB sync database (one doc per
  * template) so the library survives reinstalls and syncs across phones, with
  * a local cache so dictation works when the server is unreachable.
  */
@@ -49,7 +49,8 @@ object Templates {
     const val OFF_ID = "off"
     const val BASIC_ID = "basic"
     const val SETTINGS_DOC_ID = "settings"
-    const val DB = "float-dictate-templates"
+    /** Database used when the sync settings do not name one. */
+    const val DEFAULT_DB = "float-dictate-templates"
     private const val TAG = "KeyboardDictate"
     private const val MAX_RETRIES = 3
 
@@ -207,19 +208,23 @@ object Templates {
     }
 
     private suspend fun syncOnce(context: Context) = withContext(Dispatchers.IO) {
-        val couch = Couch()
+        val store = SettingsStore(context)
+        val settings = store.get()
+        if (!store.couchConfigured(settings)) return@withContext
+        val couch = Couch(settings.couchUrl, settings.couchUser, settings.couchPassword)
+        val db = settings.couchDb.ifBlank { DEFAULT_DB }
         val prefs = prefs(context)
-        runCatching { couch.ensureDb(DB) }
+        runCatching { couch.ensureDb(db) }
             .onFailure { Log.w(TAG, "template sync: ensureDb ${it.message}") }
 
-        pushDeletes(prefs, couch)
-        pushDirty(context, prefs, couch)
-        pushActive(context, prefs, couch)
+        pushDeletes(prefs, couch, db)
+        pushDirty(context, prefs, couch, db)
+        pushActive(context, prefs, couch, db)
 
         // Pull. A remote template replaces the local copy only when the local
         // copy is not dirty and the remote is strictly newer (own pushes are
         // already in the cache, so they never read as "newer remote state").
-        val remote = runCatching { couch.allDocs(DB) }
+        val remote = runCatching { couch.allDocs(db) }
             .onFailure { Log.w(TAG, "template sync: pull ${it.message}") }
             .getOrNull() ?: return@withContext
         val remoteTemplates = remote.filterNot { it.optString("_id") == SETTINGS_DOC_ID }
@@ -246,12 +251,12 @@ object Templates {
             // The synced selection pointed at a deleted template: fall back to
             // Basic locally and correct the settings doc on the server.
             prefs.edit().putString(KEY_ACTIVE, resolved).putBoolean(KEY_ACTIVE_DIRTY, true).apply()
-            pushActive(context, prefs, couch)
+            pushActive(context, prefs, couch, db)
             prefs.edit().putBoolean(KEY_ACTIVE_DIRTY, false).apply()
         }
     }
 
-    private suspend fun pushDirty(context: Context, prefs: SharedPreferences, couch: Couch) {
+    private suspend fun pushDirty(context: Context, prefs: SharedPreferences, couch: Couch, db: String) {
         val dirty = cached(context).filter { it.dirty }
         if (dirty.isEmpty()) return
         val pushed = mutableListOf<Template>()
@@ -266,14 +271,14 @@ object Templates {
                     .put("updated_at", current.updatedAt)
                 current.rev?.let { doc.put("_rev", it) }
                 try {
-                    val rev = couch.put(DB, current.id, doc)
+                    val rev = couch.put(db, current.id, doc)
                     pushed += current.copy(rev = rev, dirty = false)
                     break
                 } catch (e: RevConflict) {
                     // 409: re-read, re-apply, retry. A template this device has
                     // never seen on the server (rev == null) is a seed of a doc
                     // someone else already has; adopt theirs instead.
-                    val remote = runCatching { couch.get(DB, current.id) }.getOrNull()
+                    val remote = runCatching { couch.get(db, current.id) }.getOrNull()
                     if (remote == null) break
                     if (current.rev == null) {
                         templateFromDoc(remote)?.let { pushed += it }
@@ -292,7 +297,7 @@ object Templates {
         }
     }
 
-    private suspend fun pushDeletes(prefs: SharedPreferences, couch: Couch) {
+    private suspend fun pushDeletes(prefs: SharedPreferences, couch: Couch, db: String) {
         val pending = JSONArray(prefs.getString(KEY_DELETES, null) ?: "[]")
         if (pending.length() == 0) return
         val remaining = JSONArray()
@@ -301,13 +306,13 @@ object Templates {
             val id = entry.optString("id")
             val rev = entry.optString("rev")
             try {
-                couch.delete(DB, id, rev)
+                couch.delete(db, id, rev)
             } catch (e: RevConflict) {
                 // Edited elsewhere since: delete at its newest rev, once.
                 try {
-                    val doc = couch.get(DB, id)
+                    val doc = couch.get(db, id)
                     if (doc == null) continue
-                    couch.delete(DB, id, doc.optString("_rev"))
+                    couch.delete(db, id, doc.optString("_rev"))
                 } catch (e2: Exception) {
                     Log.w(TAG, "template sync: delete $id: ${e2.message}")
                     remaining.put(entry)
@@ -320,17 +325,17 @@ object Templates {
         prefs.edit().putString(KEY_DELETES, remaining.toString()).apply()
     }
 
-    private suspend fun pushActive(context: Context, prefs: SharedPreferences, couch: Couch) {
+    private suspend fun pushActive(context: Context, prefs: SharedPreferences, couch: Couch, db: String) {
         if (!prefs.getBoolean(KEY_ACTIVE_DIRTY, false)) return
         val active = prefs.getString(KEY_ACTIVE, null) ?: BASIC_ID
         var tries = 0
         while (tries < MAX_RETRIES) {
             tries++
             try {
-                val existing = couch.get(DB, SETTINGS_DOC_ID)
+                val existing = couch.get(db, SETTINGS_DOC_ID)
                 val doc = existing ?: JSONObject().put("_id", SETTINGS_DOC_ID)
                 doc.put("active_template_id", active).put("updated_at", now())
-                couch.put(DB, SETTINGS_DOC_ID, doc)
+                couch.put(db, SETTINGS_DOC_ID, doc)
                 prefs.edit().putBoolean(KEY_ACTIVE_DIRTY, false).apply()
                 return
             } catch (e: RevConflict) {

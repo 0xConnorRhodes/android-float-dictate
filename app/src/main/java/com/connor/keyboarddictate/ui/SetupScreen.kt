@@ -120,6 +120,12 @@ fun SetupScreen() {
     val pagerScope = rememberCoroutineScope()
     var proofreadModel by remember { mutableStateOf(store.proofreadModel()) }
     var proofreadEndpoint by remember { mutableStateOf(store.proofreadEndpoint()) }
+    val initialCouch = remember { store.get() }
+    var couchUrl by remember { mutableStateOf(initialCouch.couchUrl) }
+    var couchUser by remember { mutableStateOf(initialCouch.couchUser) }
+    var couchPassword by remember { mutableStateOf(initialCouch.couchPassword) }
+    var couchDb by remember { mutableStateOf(initialCouch.couchDb) }
+    var revealCouchPassword by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Template?>(null) }
     var creating by remember { mutableStateOf(false) }
     var editingReplacement by remember { mutableStateOf<ReplacementRule?>(null) }
@@ -171,7 +177,17 @@ fun SetupScreen() {
     }
 
     fun persist(key: String = apiKey, nextModel: String = model, nextEndpoint: String = endpoint) {
-        store.save(SettingsStore.Settings(key, nextModel, nextEndpoint))
+        store.save(
+            SettingsStore.Settings(
+                apiKey = key,
+                model = nextModel,
+                endpoint = nextEndpoint,
+                couchUrl = couchUrl,
+                couchUser = couchUser,
+                couchPassword = couchPassword,
+                couchDb = couchDb,
+            )
+        )
     }
 
     fun persistSize(next: Int) {
@@ -320,6 +336,28 @@ fun SetupScreen() {
                             proofreadEndpoint = it
                             store.saveProofreadEndpoint(it)
                         },
+                        couchUrl = couchUrl,
+                        couchUser = couchUser,
+                        couchPassword = couchPassword,
+                        couchDb = couchDb,
+                        revealCouchPassword = revealCouchPassword,
+                        onCouchUrlChange = {
+                            couchUrl = it
+                            store.saveCouch(it, couchUser, couchPassword, couchDb)
+                        },
+                        onCouchUserChange = {
+                            couchUser = it
+                            store.saveCouch(couchUrl, it, couchPassword, couchDb)
+                        },
+                        onCouchPasswordChange = {
+                            couchPassword = it
+                            store.saveCouch(couchUrl, couchUser, it, couchDb)
+                        },
+                        onCouchDbChange = {
+                            couchDb = it
+                            store.saveCouch(couchUrl, couchUser, couchPassword, it)
+                        },
+                        onToggleCouchPassword = { revealCouchPassword = !revealCouchPassword },
                         onEdit = { editing = it },
                         onCreate = { creating = true },
                         onDismissEditor = { editing = null; creating = false },
@@ -442,7 +480,7 @@ private fun DictationTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .imeAware(),
-            label = { Text("Groq API key") },
+            label = { Text("Transcription API key") },
             singleLine = true,
             visualTransformation = if (revealKey) {
                 VisualTransformation.None
@@ -473,7 +511,8 @@ private fun DictationTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .imeAware(),
-            label = { Text("Endpoint") },
+            label = { Text("Transcription endpoint") },
+            supportingText = { Text("Empty = direct to Groq") },
             singleLine = true,
             colors = fieldColors,
         )
@@ -506,6 +545,16 @@ private fun ProofreadingTab(
     onEditReplacement: (ReplacementRule?) -> Unit,
     onCreateReplacement: () -> Unit,
     onDismissReplacementEditor: () -> Unit,
+    couchUrl: String,
+    couchUser: String,
+    couchPassword: String,
+    couchDb: String,
+    revealCouchPassword: Boolean,
+    onCouchUrlChange: (String) -> Unit,
+    onCouchUserChange: (String) -> Unit,
+    onCouchPasswordChange: (String) -> Unit,
+    onCouchDbChange: (String) -> Unit,
+    onToggleCouchPassword: () -> Unit,
 ) {
     val context = LocalContext.current
     val state by Templates.state.collectAsState()
@@ -573,7 +622,67 @@ private fun ProofreadingTab(
                 Text(
                     "Templates and the selection sync through CouchDB, so they survive " +
                         "reinstalls and follow you to your other phones. Dictation works " +
-                        "offline from the copy on this phone.",
+                        "offline from the copy on this phone. Set your CouchDB server " +
+                        "below to turn sync on.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text("Sync server", style = MaterialTheme.typography.bodyMedium, color = ink)
+                OutlinedTextField(
+                    value = couchUrl,
+                    onValueChange = onCouchUrlChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imeAware(),
+                    label = { Text("Server URL") },
+                    singleLine = true,
+                    colors = fieldColors,
+                )
+                OutlinedTextField(
+                    value = couchUser,
+                    onValueChange = onCouchUserChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imeAware(),
+                    label = { Text("Username") },
+                    singleLine = true,
+                    colors = fieldColors,
+                )
+                OutlinedTextField(
+                    value = couchPassword,
+                    onValueChange = onCouchPasswordChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imeAware(),
+                    label = { Text("Password") },
+                    singleLine = true,
+                    visualTransformation = if (revealCouchPassword) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    colors = fieldColors,
+                    trailingIcon = {
+                        TextButton(onClick = onToggleCouchPassword) {
+                            Text(if (revealCouchPassword) "Hide" else "Show")
+                        }
+                    },
+                )
+                OutlinedTextField(
+                    value = couchDb,
+                    onValueChange = onCouchDbChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imeAware(),
+                    label = { Text("Database") },
+                    singleLine = true,
+                    colors = fieldColors,
+                )
+                Text(
+                    "The password is stored encrypted in this app's private data and is " +
+                        "never included in device backups. Sync stays off until server URL, " +
+                        "username, and password are all set.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

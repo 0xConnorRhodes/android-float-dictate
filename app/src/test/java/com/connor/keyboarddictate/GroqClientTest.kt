@@ -27,16 +27,20 @@ class GroqClientTest {
     }
 
     @Test
-    fun backendEndpointDetection() {
-        assertTrue(GroqClient.isBackendEndpoint(SettingsStore.DEFAULT_ENDPOINT))
-        assertFalse(GroqClient.isBackendEndpoint(SettingsStore.LEGACY_GROQ_ENDPOINT))
+    fun defaultEndpointIsGroqDirect() {
+        assertEquals(
+            "https://api.groq.com/openai/v1/audio/transcriptions",
+            SettingsStore.DEFAULT_ENDPOINT,
+        )
     }
 
     @Test
-    fun defaultEndpointIsTheBackend() {
-        assertEquals(
-            "https://dictation.example.com/transcribe",
-            SettingsStore.DEFAULT_ENDPOINT,
+    fun tokenPresenceFollowsTheConfiguredKey() {
+        assertTrue(
+            GroqClient.hasTranscriptionToken(SettingsStore.Settings("key", "m", "https://e.example.com"))
+        )
+        assertFalse(
+            GroqClient.hasTranscriptionToken(SettingsStore.Settings("", "m", "https://e.example.com"))
         )
     }
 }
