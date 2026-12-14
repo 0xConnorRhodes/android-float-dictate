@@ -2,7 +2,9 @@
 <!-- Debug-only e2e components. Never merged into the shipped release APK. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <application>
+    <application
+        android:networkSecurityConfig="@xml/e2e_cleartext">
+
         <!-- Gmail-compose-like multi-field harness for the wrong-field
              insertion repro: scripts/android-e2e/float_dictate/wrong-field.sh -->
         <activity
@@ -10,5 +12,15 @@
             android:exported="true"
             android:label="Multi-field compose"
             android:windowSoftInputMode="adjustResize|stateVisible" />
+
+        <!-- e2e sync hook: points the app at the throwaway CouchDB
+             container (exported so adb shell am broadcast reaches it). -->
+        <receiver
+            android:name=".E2eSyncReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.connor.keyboarddictate.SET_SYNC" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

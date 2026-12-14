@@ -19,28 +19,19 @@ HAS_FOLD=0; if adb_e shell cmd device_state print-state >/dev/null 2>&1; then HA
 fold_state() { adb_e shell cmd device_state print-state | tr -d '\r' | tail -1; }
 set_posture() { [ "$HAS_FOLD" = 1 ] || return 0; local want="$1" st cur="" i sb sa; st=$(fold_state); case "$st" in 0) cur=folded;; 2) cur=unfolded;; esac; if [ "$cur" = "$want" ]; then sleep 2; return 0; fi; sb=$(adb_e shell wm size | tr -d '\r' | tail -1); [ "$want" = folded ] && adb_e emu fold || adb_e emu unfold; for i in $(seq 1 20); do st=$(fold_state); case "$st" in 0) cur=folded;; 2) cur=unfolded;; esac; [ "$cur" = "$want" ] && break; sleep 1; done; [ "$cur" = "$want" ] || { echo "posture $want failed" >&2; exit 1; }; sleep 3; sa=$(adb_e shell wm size | tr -d '\r' | tail -1); [ "$sb" != "$sa" ] || { echo "wm size unchanged across fold" >&2; exit 1; }; }
 couch_cleanup() {
-FORGE_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
-python3 - "$FORGE_ROOT" <<'PY' || true
-import base64, json, pathlib, subprocess, sys, urllib.request
-forge = pathlib.Path(sys.argv[1])
-auth = "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
-headers = {"Authorization": auth, "User-Agent": "KeyboardDictate-e2e/1", "Content-Type": "application/json"}
-base = "https://couch.example.com/float-dictate-templates/replacements"
-try:
-    req = urllib.request.Request(base, headers=headers)
-    with urllib.request.urlopen(req, timeout=30) as r: doc = json.loads(r.read().decode())
-except Exception: sys.exit(0)
-doc["rules"] = [x for x in doc.get("rules",[]) if not str(x.get("correct","")).startswith("E2E")]
-req = urllib.request.Request(base, data=json.dumps(doc).encode(), headers=headers, method="PUT")
-with urllib.request.urlopen(req, timeout=30) as r: print("couch replacements cleaned", r.status)
-PY
+  fd_e2e_couch_at "$FD_E2E_BASE/$FD_E2E_DB" DELETE "" >/dev/null 2>&1 || true
+  fd_e2e_couch_at "$FD_E2E_BASE/$FD_E2E_DB" PUT "" >/dev/null
 }
+trap fd_e2e_couch_down EXIT
+fd_e2e_couch_up
 couch_cleanup
 adb_e shell "run-as $PKG rm -f shared_prefs/replacements.xml" >/dev/null 2>&1 || true
 adb_e shell am force-stop "$PKG"
 set_posture unfolded
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Float Dictate" 30
+fd_e2e_configure_sync "$PKG"
+sleep 2
 e2e_tap_text "Proofreading"
 sleep 1
 e2e_scroll_to_text "Word replacements" 12

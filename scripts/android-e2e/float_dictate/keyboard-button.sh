@@ -34,25 +34,17 @@ enable_a11y
 # Seed settings + a spoken clip without printing the API key.
 WORKDIR=$(mktemp -d)
 trap 'rm -rf "$WORKDIR"' EXIT
-FORGE_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
-python3 - "$WORKDIR" "$FORGE_ROOT" <<'PY'
-import os, pathlib, subprocess, sys, tomllib, xml.sax.saxutils
+python3 - "$WORKDIR" <<'PY'
+import os, pathlib, sys, xml.sax.saxutils
 out = pathlib.Path(sys.argv[1])
-forge = pathlib.Path(sys.argv[2])
-cfg = pathlib.Path.home() / ".config/hazelnut/dictation_sort/config.toml"
-key = ""
-if cfg.is_file():
-    key = tomllib.loads(cfg.read_text()).get("transcribe", {}).get("groq", {}).get("api_key", "")
+# The transcription key for e2e runs: GROQ_API_KEY, or a local file the
+# maintainer keeps outside the repo. The scenario skips the network legs
+# when neither exists.
+key = os.environ.get("GROQ_API_KEY", "")
 if not key:
-    key = os.environ.get("GROQ_API_KEY", "")
-if not key:
-    try:
-        key = subprocess.check_output(
-                        text=True,
-            stderr=subprocess.DEVNULL,
-        ).strip()
-    except (OSError, subprocess.CalledProcessError):
-        key = ""
+    keyfile = pathlib.Path.home() / ".config/float-dictate/e2e-groq-key"
+    if keyfile.is_file():
+        key = keyfile.read_text().strip()
 (out / "has_key").write_text("1" if key else "0")
 esc = xml.sax.saxutils.escape(key)
 (out / "settings.xml").write_text(

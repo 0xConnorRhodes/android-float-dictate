@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Template editor: create a template, rename it, duplicate it, delete the
 # copy, select it, and assert persistence in the local cache and (best
-# effort) CouchDB. Restores Off and removes its CouchDB docs at the end.
+# effort) the throwaway CouchDB container from lib.sh. Restores Off and
+# tears the container down at the end.
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 PKG="${E2E_PKG:?}"
 
@@ -113,38 +114,20 @@ close_dialog_by() { # BUTTON_TEXT
 adb_e shell "run-as $PKG rm -f shared_prefs/templates.xml" >/dev/null 2>&1 || true
 adb_e shell am force-stop "$PKG"
 
-# Failed earlier runs may have left E2E* docs in CouchDB; the app would pull
-# them back into the fresh cache and the assertions would count phantoms.
+# The scratch CouchDB starts empty; failed earlier runs cannot leave
+# phantom docs. Reset it anyway so repeated runs are deterministic.
 couch_cleanup() {
-FORGE_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
-python3 - "$FORGE_ROOT" <<'PY' || true
-import base64, json, pathlib, subprocess, sys, urllib.request
-forge = pathlib.Path(sys.argv[1])
-password = subprocess.check_output(
-    text=True, stderr=subprocess.DEVNULL,
-).strip()
-# Cloudflare bans the default python UA (error 1010); send the app's own.
-auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
-headers = {"Authorization": auth, "User-Agent": "KeyboardDictate-e2e/1"}
-base = "https://couch.example.com/float-dictate-templates"
-
-def req(path, method="GET"):
-    r = urllib.request.Request(base + path, method=method, headers=headers)
-    with urllib.request.urlopen(r, timeout=30) as resp:
-        return json.loads(resp.read().decode())
-
-rows = req("/_all_docs?include_docs=true").get("rows", [])
-for row in rows:
-    doc = row.get("doc") or {}
-    if doc.get("name", "").startswith("E2E"):
-        req(f"/{row['id']}?rev={row['value']['rev']}", method="DELETE")
-        print(f"removed e2e doc {row['id']}")
-PY
+  fd_e2e_couch_at "$FD_E2E_BASE/$FD_E2E_DB" DELETE "" >/dev/null 2>&1 || true
+  fd_e2e_couch_at "$FD_E2E_BASE/$FD_E2E_DB" PUT "" >/dev/null
 }
+trap fd_e2e_couch_down EXIT
+fd_e2e_couch_up
 couch_cleanup
 
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Float Dictate" 30
+fd_e2e_configure_sync "$PKG"
+sleep 2
 # The template editor lives on the Proofreading tab.
 e2e_tap_text "Proofreading"
 sleep 1
@@ -226,6 +209,6 @@ e2e_screenshot 10-basic-restored
 # helper only hunts downward.
 adb_e shell am force-stop "$PKG"
 
-# Best-effort: remove this scenario's docs from CouchDB so the synced
+# Best-effort: remove this scenario's docs from the scratch DB so the
 # library does not accumulate test templates on other phones.
 couch_cleanup
