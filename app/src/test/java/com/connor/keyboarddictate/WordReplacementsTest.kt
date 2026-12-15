@@ -65,7 +65,7 @@ class WordReplacementsTest {
         assertFalse(seenBody.contains("akmi"))
     }
     @Test fun replacementsApplyWhenProofreadingOff() {
-        val out = Proofreader.process("i wanna talk to akmi", listOf(rule("Acme", "akmi")), null, "m", "http://x", "k") { throw AssertionError("no call when off") }
+        val out = Proofreader.process("i wanna talk to akmi", listOf(rule("Acme", "akmi"), rule("want to", "wanna")), null, "m", "http://x", "k") { throw AssertionError("no call when off") }
         assertEquals("i want to talk to Acme", out)
     }
 }
