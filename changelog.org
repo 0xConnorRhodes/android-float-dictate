@@ -2,7 +2,7 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
-* Split out as a standalone public repo; credentials move to on-device settings
+* Split out as a standalone public repo; credentials move to on-device settings (v29)
 <2026-12-14 Sun>
 
 The app now ships with nothing baked in. The transcription endpoint
