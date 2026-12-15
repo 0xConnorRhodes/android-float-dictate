@@ -32,6 +32,11 @@ class WordReplacementsTest {
         // opp: op must not rewrite "open" or "stop"
         assertEquals("open stop opp", WordReplacements.apply("open stop op", listOf(rule("opp", "op"))))
     }
+    @Test fun emptyFactoryList() {
+        // The factory list starts empty; rules come from the user (or their
+        // own sync server).
+        assertEquals(0, WordReplacements.SEEDED.size)
+    }
     @Test fun parseVariantsSplitsTrimsDedupes() {
         assertEquals(listOf("a", "B"), WordReplacements.parseVariants(" a \nB, a\n\n"))
     }

@@ -35,6 +35,8 @@ sleep 2
 e2e_tap_text "Proofreading"
 sleep 1
 e2e_scroll_to_text "Word replacements" 12
+# The factory list starts empty: no replacement rows are listed.
+if e2e_text_on_screen "Replacement "; then echo "factory replacements list is not empty" >&2; exit 1; fi
 e2e_screenshot 01-unfolded
 e2e_assert_status_bar_legible "$E2E_OUT/01-unfolded.png" unfolded
 set_posture folded
