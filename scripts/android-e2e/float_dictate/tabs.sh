@@ -37,9 +37,9 @@ SX2=$(( W / 5 ))
 
 # Tab tap: Dictation.
 e2e_tap_text "Dictation"
-e2e_wait_text "Groq API key" 10
+e2e_wait_text "Transcription API key" 10
 e2e_assert_text "Model"
-e2e_assert_text "Endpoint"
+e2e_assert_text "Transcription endpoint"
 # Offscreen pager pages are not composed: Setup-only content must be gone.
 if e2e_text_on_screen "Open accessibility settings"; then
   echo "Setup content still visible after switching to Dictation" >&2
@@ -52,7 +52,7 @@ adb_e shell input swipe $SX1 1200 $SX2 1200 250
 e2e_wait_text "New template" 15
 e2e_assert_text "Proofread model"
 e2e_assert_text "Proofread endpoint"
-if e2e_text_on_screen "Groq API key"; then
+if e2e_text_on_screen "Transcription API key"; then
   echo "Dictation content still visible after swiping to Proofreading" >&2
   exit 1
 fi
@@ -73,7 +73,7 @@ e2e_wait_text "New template" 20
 e2e_tap_text "Setup"
 e2e_wait_text "Try it" 10
 e2e_assert_text "Show keyboard"
-if e2e_text_on_screen "Groq API key"; then
+if e2e_text_on_screen "Transcription API key"; then
   echo "Dictation content visible after jumping back to Setup" >&2
   exit 1
 fi

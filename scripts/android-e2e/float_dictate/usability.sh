@@ -5,6 +5,19 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 PKG="${E2E_PKG:?}"
 
+# The mic activates only with a transcription key configured (nothing is
+# baked into the build any more); these scenarios activate the button but
+# never need a real transcript, so a placeholder key is enough.
+adb_e shell am force-stop "$PKG"
+adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cat > shared_prefs/settings.xml'" > /dev/null <<'XML'
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="api_key">e2e-activation-key</string>
+    <string name="model">whisper-large-v3-turbo</string>
+    <string name="endpoint">https://api.groq.com/openai/v1/audio/transcriptions</string>
+</map>
+XML
+
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell settings put secure show_ime_with_hard_keyboard 1
@@ -195,8 +208,8 @@ sleep 1
 # Its page handles the IME inset itself, so the focused field scrolls clear
 # of the keyboard without any scrolling here. Keep the scroll hunt as a
 # safety net for small screens.
-e2e_scroll_to_text "Groq API key"
-e2e_tap_text "Groq API key"
+e2e_scroll_to_text "Transcription API key"
+e2e_tap_text "Transcription API key"
 shown=0
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   if ime_shown; then shown=1; break; fi
@@ -207,7 +220,7 @@ if [ "$shown" != 1 ]; then
   exit 1
 fi
 sleep 1
-read -r FX1 FY1 FX2 FY2 <<< "$(edit_bounds_near "Groq API key")"
+read -r FX1 FY1 FX2 FY2 <<< "$(edit_bounds_near "Transcription API key")"
 ITOP=$(ime_top)
 echo "api key field $FX1 $FY1 $FX2 $FY2 ime_top=$ITOP"
 e2e_screenshot 03-api-key-above-keyboard
