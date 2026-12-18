@@ -2,7 +2,7 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
-* Test connection, sync status, periodic pull in settings
+* Test connection, sync status, periodic pull in settings (v30)
 <2026-12-18 Thu>
 
 The Proofreading tab's sync-server card gains the standing-rule test
