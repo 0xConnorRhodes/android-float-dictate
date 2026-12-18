@@ -23,6 +23,19 @@ couch_cleanup() {
   fd_e2e_couch_at "$FD_E2E_BASE/$FD_E2E_DB" PUT "" >/dev/null
 }
 couch_doc_has() { fd_e2e_couch GET /replacements 2>/dev/null | grep -qF -- "$1"; }
+# Rewrite the replacements doc as the Couch side of an edit: read the
+# current _rev first, a blind PUT 409s against the app's pushes.
+couch_put_doc() { # RULES_JSON UPDATED_AT
+  local rev
+  rev=$(fd_e2e_couch GET /replacements 2>/dev/null | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["_rev"])
+except Exception: pass' | head -1)
+  if [ -n "$rev" ]; then
+    fd_e2e_couch PUT /replacements "{\"_rev\":\"$rev\",\"rules\":$1,\"updated_at\":\"$2\"}" >/dev/null
+  else
+    fd_e2e_couch PUT /replacements "{\"rules\":$1,\"updated_at\":\"$2\"}" >/dev/null
+  fi
+}
 wait_couch_has() { local i; for i in $(seq 1 45); do couch_doc_has "$1" && return 0; sleep 2; done; echo "couch doc never gained: $1" >&2; fd_e2e_couch GET /replacements 2>/dev/null | head -c 400 >&2; echo >&2; exit 1; }
 wait_couch_lacks() { local i; for i in $(seq 1 45); do couch_doc_has "$1" || return 0; sleep 2; done; echo "couch doc never lost: $1" >&2; exit 1; }
 relaunch() { adb_e shell am force-stop "$PKG"; sleep 1; e2e_launch "$PKG/.MainActivity"; e2e_wait_text "Float Dictate" 30; if ! e2e_text_on_screen "Word replacements"; then e2e_tap_text "Proofreading" || true; sleep 1; fi; }
@@ -30,6 +43,7 @@ trap fd_e2e_couch_down EXIT
 fd_e2e_couch_up
 couch_cleanup
 adb_e shell "run-as $PKG rm -f shared_prefs/replacements.xml" >/dev/null 2>&1 || true
+adb_e shell "run-as $PKG rm -f shared_prefs/sync_health.xml" >/dev/null 2>&1 || true
 adb_e shell am force-stop "$PKG"
 set_posture unfolded
 e2e_launch "$PKG/.MainActivity"
@@ -83,7 +97,7 @@ wait_couch_has "e2enewvar"
 wait_couch_has "E2EThing"
 # Edit in CouchDB, see it in the app: rewrite the doc with one extra rule
 # and a far-future updated_at (always newer than the app's last push).
-fd_e2e_couch PUT /replacements '{"rules":[{"id":"replacement:e2e-couch-only","correct":"CouchOnly","variants":["couchonlyvar"],"updated_at":"2099-01-01T00:00:00Z","dirty":false},{"id":"replacement:e2e-thing","correct":"E2EThing","variants":["e2enewvar"],"updated_at":"2099-01-01T00:00:00Z","dirty":false}],"updated_at":"2099-01-01T00:00:00Z"}' >/dev/null
+couch_put_doc '[{"id":"replacement:e2e-couch-only","correct":"CouchOnly","variants":["couchonlyvar"],"updated_at":"2099-01-01T00:00:00Z","dirty":false},{"id":"replacement:e2e-thing","correct":"E2EThing","variants":["e2enewvar"],"updated_at":"2099-01-01T00:00:00Z","dirty":false}]' "2099-01-01T00:00:00Z"
 relaunch
 e2e_scroll_to_text "Replacement CouchOnly" 16
 e2e_wait_text "CouchOnly" 15
@@ -102,7 +116,7 @@ wait_couch_has "E2EThing"
 e2e_screenshot 08-deleted
 # Server-side deletion propagates: doc rewritten without CouchOnly and with
 # a newer timestamp; the app drops it on the next pull.
-fd_e2e_couch PUT /replacements '{"rules":[{"id":"replacement:e2e-thing","correct":"E2EThing","variants":["e2enewvar"],"updated_at":"2099-01-01T00:00:00Z","dirty":false}],"updated_at":"2099-01-02T00:00:00Z"}' >/dev/null
+couch_put_doc '[{"id":"replacement:e2e-thing","correct":"E2EThing","variants":["e2enewvar"],"updated_at":"2099-01-01T00:00:00Z","dirty":false}]' "2099-01-02T00:00:00Z"
 relaunch
 e2e_scroll_to_text "Replacement E2EThing" 16
 if cache_has "CouchOnly"; then echo "server-side delete did not propagate" >&2; exit 1; fi
