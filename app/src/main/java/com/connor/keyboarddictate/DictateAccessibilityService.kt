@@ -59,6 +59,13 @@ class DictateAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val settle = Runnable { syncButton() }
+
+    /** Pull templates + replacements from the sync server while the service lives. */
+    private val periodicSync: Runnable = Runnable {
+        Templates.sync(this)
+        WordReplacements.sync(this)
+        handler.postDelayed(periodicSync, PERIODIC_SYNC_MS)
+    }
     private val autoStop = Runnable { stopAndTranscribe() }
 
     private var phase = Phase.IDLE
@@ -148,6 +155,16 @@ class DictateAccessibilityService : AccessibilityService() {
         SettingsStore(this).register(sizeListener)
         Log.i(TAG, "service connected")
         syncButton()
+        // Periodic pull: sync on connect, then every PERIODIC_SYNC_MS while
+        // the service lives, so rules and templates edited on another device
+        // arrive without the settings screen being opened. Failures are
+        // recorded by SyncHealth and shown in settings; sync stays off when
+        // no server is configured (the stores skip the attempt themselves).
+        scope.launch {
+            Templates.sync(this@DictateAccessibilityService)
+            WordReplacements.sync(this@DictateAccessibilityService)
+        }
+        handler.postDelayed(periodicSync, PERIODIC_SYNC_MS)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -1273,6 +1290,9 @@ class DictateAccessibilityService : AccessibilityService() {
         private const val NOTIF_ID = 7
         private const val MIN_IME_DP = 80
         private const val SETTLE_MS = 280L
+
+        /** Periodic pull cadence while the accessibility service lives. */
+        private const val PERIODIC_SYNC_MS = 15 * 60 * 1000L
         private const val HIDE_CONFIRM_MS = 150L
         private const val MAX_RECORD_MS = 600_000
         private const val FIXTURE_RECORD_MS = 1_000L

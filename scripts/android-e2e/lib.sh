@@ -1369,9 +1369,11 @@ fd_e2e_couch_up() { # container up + adb reverse + scratch DB
 }
 
 # Point the app at the scratch server through the debug receiver, then
-# trigger a sync round from the app.
+# trigger a sync round from the app. Explicit component: action-only
+# broadcasts to the exported receiver sit undispatched on some emulator
+# images (dispatch epoch 0 in dumpsys), -n always delivers.
 fd_e2e_configure_sync() { # PKG
-    adb_e shell "am broadcast -a $1.SET_SYNC --es url '$FD_E2E_BASE' --es user '$FD_E2E_USER' --es password '$FD_E2E_PASS' --es db '$FD_E2E_DB'" >/dev/null
+    adb_e shell "am broadcast -a $1.SET_SYNC -n $1/.E2eSyncReceiver --es url '$FD_E2E_BASE' --es user '$FD_E2E_USER' --es password '$FD_E2E_PASS' --es db '$FD_E2E_DB'" >/dev/null
 }
 
 fd_e2e_couch_down() {

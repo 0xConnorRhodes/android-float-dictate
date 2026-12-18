@@ -121,16 +121,24 @@ object WordReplacements {
         val appContext = context.applicationContext
         scope.launch {
             syncMutex.withLock {
-                runCatching { syncOnce(appContext) }.onFailure { Log.w(TAG, "replacements sync: ${it.message}") }
+                runCatching { syncOnce(appContext) }
+                    .onSuccess { attempted ->
+                        if (attempted) SyncHealth.recordSuccess(appContext, SyncHealth.REPLACEMENTS)
+                    }
+                    .onFailure {
+                        Log.w(TAG, "replacements sync: ${it.message}")
+                        SyncHealth.recordFailure(appContext, SyncHealth.REPLACEMENTS, it.message ?: it.toString())
+                    }
             }
             refresh(appContext)
         }
     }
 
-    private suspend fun syncOnce(context: Context) = withContext(Dispatchers.IO) {
+    /** Returns false when sync is not configured (nothing attempted). */
+    private suspend fun syncOnce(context: Context): Boolean = withContext(Dispatchers.IO) {
         val store = SettingsStore(context)
         val settings = store.get()
-        if (!store.couchConfigured(settings)) return@withContext
+        if (!store.couchConfigured(settings)) return@withContext false
         val couch = Couch(settings.couchUrl, settings.couchUser, settings.couchPassword)
         val db = settings.couchDb.ifBlank { DB }
         val prefs = prefs(context)
@@ -146,18 +154,21 @@ object WordReplacements {
                     couch.put(db, DOC_ID, doc)
                     prefs.edit().putBoolean(KEY_DIRTY, false).apply()
                     break
-                } catch (e: RevConflict) { continue } catch (e: Exception) { Log.w(TAG, "replacements push: ${e.message}"); break }
+                } catch (e: RevConflict) { continue } catch (e: Exception) { Log.w(TAG, "replacements push: ${e.message}"); throw e }
             }
         }
         if (!prefs.getBoolean(KEY_DIRTY, false)) {
-            val remote = runCatching { couch.get(db, DOC_ID) }.getOrNull() ?: return@withContext
-            val remoteRules = rulesFromDoc(remote) ?: return@withContext
+            // 404 (no doc yet) returns null and counts as a clean pull; a
+            // network failure throws so sync health records it.
+            val remote = couch.get(db, DOC_ID) ?: return@withContext true
+            val remoteRules = rulesFromDoc(remote) ?: return@withContext true
             val remoteUpdated = remote.optString("updated_at")
             val localUpdated = prefs.getString(KEY_UPDATED, null) ?: ""
             if (remoteUpdated > localUpdated) {
                 writeCache(context, remoteRules, dirty = false, updatedAt = remoteUpdated)
             }
         }
+        true
     }
 
     // -- pure mapping helpers (unit-tested) -----------------------------------

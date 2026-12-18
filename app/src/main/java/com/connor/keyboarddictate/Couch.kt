@@ -82,6 +82,25 @@ class Couch(
     }
 
     /**
+     * GET a database's info (db_name, doc_count). The test-connection
+     * probe: one authed round trip that validates the URL, the credentials,
+     * and the database name together. Failure carries the HTTP status and
+     * CouchDB's own error string, shown verbatim in settings.
+     */
+    suspend fun dbInfo(db: String): JSONObject = withContext(Dispatchers.IO) {
+        val conn = request("GET", "$base/${enc(db)}")
+        try {
+            val status = conn.responseCode
+            if (status !in 200..299) {
+                throw Failure(status, "GET /$db: HTTP $status ${errorOf(conn)}")
+            }
+            JSONObject(readBody(conn))
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /**
      * PUT a full document to `db/id`. Include `_rev` in [doc] for an update;
      * omit it to create with this fixed id. Returns the new rev.
      */

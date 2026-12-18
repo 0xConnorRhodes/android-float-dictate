@@ -199,18 +199,24 @@ object Templates {
         val appContext = context.applicationContext
         scope.launch {
             syncMutex.withLock {
-                runCatching { syncOnce(appContext) }.onFailure {
-                    Log.w(TAG, "template sync: ${it.message}")
-                }
+                runCatching { syncOnce(appContext) }
+                    .onSuccess { attempted ->
+                        if (attempted) SyncHealth.recordSuccess(appContext, SyncHealth.TEMPLATES)
+                    }
+                    .onFailure {
+                        Log.w(TAG, "template sync: ${it.message}")
+                        SyncHealth.recordFailure(appContext, SyncHealth.TEMPLATES, it.message ?: it.toString())
+                    }
             }
             refresh(appContext)
         }
     }
 
-    private suspend fun syncOnce(context: Context) = withContext(Dispatchers.IO) {
+    /** Returns false when sync is not configured (nothing attempted). */
+    private suspend fun syncOnce(context: Context): Boolean = withContext(Dispatchers.IO) {
         val store = SettingsStore(context)
         val settings = store.get()
-        if (!store.couchConfigured(settings)) return@withContext
+        if (!store.couchConfigured(settings)) return@withContext false
         val couch = Couch(settings.couchUrl, settings.couchUser, settings.couchPassword)
         val db = settings.couchDb.ifBlank { DEFAULT_DB }
         val prefs = prefs(context)
@@ -224,9 +230,9 @@ object Templates {
         // Pull. A remote template replaces the local copy only when the local
         // copy is not dirty and the remote is strictly newer (own pushes are
         // already in the cache, so they never read as "newer remote state").
-        val remote = runCatching { couch.allDocs(db) }
-            .onFailure { Log.w(TAG, "template sync: pull ${it.message}") }
-            .getOrNull() ?: return@withContext
+        // A pull failure throws: pushes above stay done, and sync health
+        // records the failure instead of reporting a clean run.
+        val remote = couch.allDocs(db)
         val remoteTemplates = remote.filterNot { it.optString("_id") == SETTINGS_DOC_ID }
             .mapNotNull { templateFromDoc(it) }
         val merged = merge(cached(context), remoteTemplates)
@@ -254,6 +260,7 @@ object Templates {
             pushActive(context, prefs, couch, db)
             prefs.edit().putBoolean(KEY_ACTIVE_DIRTY, false).apply()
         }
+        true
     }
 
     private suspend fun pushDirty(context: Context, prefs: SharedPreferences, couch: Couch, db: String) {

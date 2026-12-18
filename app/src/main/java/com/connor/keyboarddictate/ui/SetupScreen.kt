@@ -94,6 +94,8 @@ import com.connor.keyboarddictate.R
 import com.connor.keyboarddictate.SettingsStore
 import com.connor.keyboarddictate.ReplacementRule
 import com.connor.keyboarddictate.Template
+import com.connor.keyboarddictate.Couch
+import com.connor.keyboarddictate.SyncHealth
 import com.connor.keyboarddictate.Templates
 import com.connor.keyboarddictate.WordReplacements
 import kotlin.math.roundToInt
@@ -155,6 +157,7 @@ fun SetupScreen() {
 
     // Template cache reads are instant; sync pushes/pulls in the background.
     LaunchedEffect(resumeTick) {
+        SyncHealth.load(context)
         Templates.refresh(context)
         Templates.sync(context)
         WordReplacements.refresh(context)
@@ -679,6 +682,58 @@ private fun ProofreadingTab(
                     singleLine = true,
                     colors = fieldColors,
                 )
+                var testingCouch by remember { mutableStateOf(false) }
+                var couchTestResult by remember { mutableStateOf<String?>(null) }
+                val tabScope = rememberCoroutineScope()
+                OutlinedButton(
+                    onClick = {
+                        testingCouch = true
+                        couchTestResult = null
+                        tabScope.launch {
+                            couchTestResult = try {
+                                val info = Couch(couchUrl, couchUser, couchPassword)
+                                    .dbInfo(couchDb.ifBlank { Templates.DEFAULT_DB })
+                                "ok: ${info.optString("db_name")}, ${info.optInt("doc_count")} docs"
+                            } catch (e: Exception) {
+                                e.message ?: e.toString()
+                            }
+                            testingCouch = false
+                        }
+                    },
+                    enabled = !testingCouch && couchUrl.isNotBlank() &&
+                        couchUser.isNotBlank() && couchPassword.isNotBlank(),
+                ) { Text(if (testingCouch) "Testing…" else "Test connection") }
+                couchTestResult?.let { result ->
+                    Text(
+                        result,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (result.startsWith("ok")) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                        modifier = Modifier.semantics { contentDescription = "Connection test result: $result" },
+                    )
+                }
+                val syncHealth by SyncHealth.state.collectAsState()
+                Column {
+                    Text(
+                        SyncHealth.line(SyncHealth.TEMPLATES, syncHealth.templates),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Sync status templates: ${SyncHealth.line(SyncHealth.TEMPLATES, syncHealth.templates)}"
+                        },
+                    )
+                    Text(
+                        SyncHealth.line(SyncHealth.REPLACEMENTS, syncHealth.replacements),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Sync status replacements: ${SyncHealth.line(SyncHealth.REPLACEMENTS, syncHealth.replacements)}"
+                        },
+                    )
+                }
                 Text(
                     "The password is stored encrypted in this app's private data and is " +
                         "never included in device backups. Sync stays off until server URL, " +
