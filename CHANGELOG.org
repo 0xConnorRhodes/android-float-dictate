@@ -2,6 +2,26 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
+* Test connection, sync status, periodic pull in settings
+<2026-12-18 Thu>
+
+The Proofreading tab's sync-server card gains the standing-rule test
+connection button: one authenticated GET of the configured database;
+success reports the database name and doc count, failure shows the raw
+HTTP status and CouchDB error text. Sync status lines under it (last
+attempt, last success, last raw error, kept across restarts) make a
+broken sync visible instead of silent; pull and push failures now
+record as failures instead of reading as clean runs.
+
+The accessibility service pulls templates and replacements every 15
+minutes while it lives, so rules and templates edited on another
+device arrive without opening settings.
+
+The word-replacements e2e drives the full sync round trip against the
+throwaway CouchDB: push after create and edit, pull of a rule edited
+in CouchDB, deletion propagating in both directions, the
+test-connection result, and the status lines.
+
 * Split out as a standalone public repo; credentials move to on-device settings (v29)
 <2026-12-14 Sun>
 
