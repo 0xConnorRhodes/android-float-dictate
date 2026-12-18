@@ -27,6 +27,14 @@ object GroqClient {
         if (!file.isFile || file.length() == 0L) throw Failure(0, "No audio to transcribe")
         val model = settings.model.trim().ifEmpty { SettingsStore.DEFAULT_MODEL }
         val body = multipart(model, file.readBytes(), file.name, contentType(file.name))
+        val text = postMultipart(endpoint, key, body)
+        return parseTranscript(text)
+    }
+
+    /** The raw POST every transcription call makes. Returns the raw
+     *  response body; throws [Failure] on any non-2xx. Also the
+     *  test-connection probe's request (ConnectionTest.transcribe). */
+    fun postMultipart(endpoint: String, key: String, body: ByteArray): String {
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
@@ -48,7 +56,7 @@ object GroqClient {
             if (status !in 200..299) {
                 throw Failure(status, "Groq $status: ${text.take(300)}")
             }
-            return parseTranscript(text)
+            return text
         } finally {
             conn.disconnect()
         }

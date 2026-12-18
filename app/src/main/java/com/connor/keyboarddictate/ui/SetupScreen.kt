@@ -94,7 +94,7 @@ import com.connor.keyboarddictate.R
 import com.connor.keyboarddictate.SettingsStore
 import com.connor.keyboarddictate.ReplacementRule
 import com.connor.keyboarddictate.Template
-import com.connor.keyboarddictate.Couch
+import com.connor.keyboarddictate.ConnectionTest
 import com.connor.keyboarddictate.SyncHealth
 import com.connor.keyboarddictate.Templates
 import com.connor.keyboarddictate.WordReplacements
@@ -519,6 +519,38 @@ private fun DictationTab(
             singleLine = true,
             colors = fieldColors,
         )
+        var testingTranscription by remember { mutableStateOf(false) }
+        var transcriptionTestResult by remember { mutableStateOf<String?>(null) }
+        val dictationScope = rememberCoroutineScope()
+        OutlinedButton(
+            onClick = {
+                testingTranscription = true
+                transcriptionTestResult = null
+                dictationScope.launch {
+                    transcriptionTestResult = ConnectionTest.transcribe(
+                        endpoint.trim().ifBlank { SettingsStore.DEFAULT_ENDPOINT },
+                        apiKey,
+                        model,
+                    )
+                    testingTranscription = false
+                }
+            },
+            enabled = !testingTranscription && apiKey.isNotBlank(),
+        ) { Text(if (testingTranscription) "Testing…" else "Test connection") }
+        transcriptionTestResult?.let { result ->
+            Text(
+                result,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (result.startsWith("ok")) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+                modifier = Modifier.semantics {
+                    contentDescription = "Transcription test result: $result"
+                },
+            )
+        }
         Text(
             "Saved on this phone. Updating the app keeps them. Uninstalling removes them. " +
                 "A dragged mic stays where you left it, too.",
@@ -690,13 +722,9 @@ private fun ProofreadingTab(
                         testingCouch = true
                         couchTestResult = null
                         tabScope.launch {
-                            couchTestResult = try {
-                                val info = Couch(couchUrl, couchUser, couchPassword)
-                                    .dbInfo(couchDb.ifBlank { Templates.DEFAULT_DB })
-                                "ok: ${info.optString("db_name")}, ${info.optInt("doc_count")} docs"
-                            } catch (e: Exception) {
-                                e.message ?: e.toString()
-                            }
+                            couchTestResult = ConnectionTest.couch(
+                                couchUrl, couchUser, couchPassword, couchDb, Templates.DEFAULT_DB,
+                            )
                             testingCouch = false
                         }
                     },
