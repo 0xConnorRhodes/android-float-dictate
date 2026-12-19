@@ -103,7 +103,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SetupScreen() {
+fun SetupScreen(pendingImportUri: String? = null) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val store = remember { SettingsStore(context) }
@@ -250,6 +250,23 @@ fun SetupScreen() {
                 )
                 Text(if (micGranted) "Microphone allowed" else "Microphone not allowed", color = ink)
             }
+            // Settings import: a bundle from the synced folder, one
+            // approval tap, then the field states reload from the store.
+            ImportSection(
+                store = store,
+                pendingUri = pendingImportUri,
+                onApplied = {
+                    val reloaded = store.get()
+                    apiKey = reloaded.apiKey
+                    endpoint = reloaded.endpoint
+                    model = reloaded.model
+                    couchUrl = reloaded.couchUrl
+                    couchUser = reloaded.couchUser
+                    couchPassword = reloaded.couchPassword
+                    couchDb = reloaded.couchDb
+                },
+            )
+
             TabRow(selectedTabIndex = pagerState.currentPage) {
                 listOf("Setup", "Dictation", "Proofreading", "Button").forEachIndexed { i, label ->
                     // Content overload: the text-slot overload constrains the

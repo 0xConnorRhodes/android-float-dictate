@@ -2,6 +2,23 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
+* Settings import for the transcription and template-sync values
+
+First setup no longer means typing the server details by hand. The
+setup screen gains an Import settings section: pick a settings bundle
+file from the synced folder (or open one straight from the folder
+browser, which routes into the app as a VIEW intent), see which
+sections it fills and which fields this app does not use, approve
+once, and every value lands through the same store save the setup
+screen uses - the sync password Keystore-encrypted exactly as if
+typed, and the field states reload from the store on import. Values
+are never displayed anywhere in the flow. A bundle addressed to
+another app is refused by name before any approval is offered, a
+malformed file shows the raw parse error, and unknown fields are
+reported as unused rather than silently dropped. The bundle format is
+generic across apps: JSON with the app id, a format version, and
+simple scalar fields keyed by stable names.
+
 * Test connection, sync status, periodic pull in settings (v30)
 <2026-12-18 Thu>
 

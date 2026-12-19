@@ -51,6 +51,12 @@ fun machineConfigPath(key: String): File {
 val debugKeystore = machineConfigPath("floatdictate.debugKeystore")
 
 android {
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+            isIncludeAndroidResources = true
+        }
+    }
     namespace = "com.connor.keyboarddictate"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
@@ -124,4 +130,7 @@ dependencies {
     // Real org.json on the JVM for tests that build/parse request and
     // response bodies (on device android.jar provides the same API).
     testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.15.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.test.ext:junit:1.2.1")
 }
