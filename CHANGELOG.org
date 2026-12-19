@@ -2,7 +2,7 @@
 
 User-facing changes to the float_dictate Android app. Newest first.
 
-* Settings import for the transcription and template-sync values
+* Settings import for the transcription and template-sync values (v31)
 
 First setup no longer means typing the server details by hand. The
 setup screen gains an Import settings section: pick a settings bundle
