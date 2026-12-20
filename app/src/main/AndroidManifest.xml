@@ -41,7 +41,27 @@
              front is not silenced. The service is already bound by the
              system as an accessibility service; startForeground only runs
              during an active dictation. -->
-        <service
+                <!-- ADB settings import: the settings bundle over adb shell.
+             The provider (content call) verifies the sender's Binder
+             uid — only adb shell/root — and is the silent path with
+             the ADB-import grant armed; the activity (am start) is the
+             approval screen and never applies without the tap. See
+             data/AdbImport.kt for the security model. -->
+        <provider
+            android:name=".AdbImportProvider"
+            android:authorities="${applicationId}.adbimport"
+            android:exported="true"
+            android:grantUriPermissions="false" />
+
+        <activity
+            android:name=".AdbImportActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+
+
+    <service
             android:name=".DictateAccessibilityService"
             android:exported="true"
             android:foregroundServiceType="microphone"
