@@ -150,7 +150,7 @@ clipboard_cmd() {
 }
 
 # -------------------------------------------------- fold AVD check + posture
-# This SDK's Pixel 9 Pro Fold profile drives ONE display whose active region
+# This SDK's foldable phone profile drives ONE display whose active region
 # switches between inner (2076x2152) and cover (1080x2424) on fold, so plain
 # screencap captures the active posture; no per-display ids to sniff.
 if ! adb_e shell cmd device_state print-state >/dev/null 2>&1; then
